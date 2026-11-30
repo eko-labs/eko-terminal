@@ -5,8 +5,7 @@ import type { CoinDetailTab } from '../features';
 import { LedMatrix } from './ui/Led';
 
 /**
- * A glance tile, read in two seconds, in the radar's stat style: the figure (monospace), a pixel gauge drawn by the
- * same painter as the radar's head stats (MiniBars), a short label under it, and one plain line. Optionally ten dots
+ * A glance tile: a short label, a monospace figure beside a compact pixel gauge, and one plain line. Optionally ten dots
  * for "N in 10" odds. Clicking a tile with a `target` opens that detail tab at its section.
  */
 export type GlanceTone = 'good' | 'watch' | 'bad' | 'neutral';
@@ -15,7 +14,7 @@ export interface GlanceTileProps {
   value: ReactNode;
   line?: ReactNode;
   tone?: GlanceTone;
-  /** A share (0-100) drawn as a pixel gauge under the figure. */
+  /** A share (0-100) drawn as a pixel gauge beside the figure. */
   gauge?: number;
   /** Ten dots with `filled` lit: "3 in 10". */
   dots?: number;
@@ -44,14 +43,15 @@ export function Dots({ filled, tone = 'neutral', label }: { filled: number; tone
 
 export function GlanceTile({ label, value, line, tone = 'neutral', gauge, dots, target, loading, title }: GlanceTileProps) {
   const detail = useCoinDetail();
+  const lineTitle = typeof line === 'string' || typeof line === 'number' ? String(line) : title;
   const body = <>
-    <span className="glance-value num">{loading ? <span className="glance-wait" role="img" aria-label="Loading"><LedMatrix pattern="scan" size={16} /></span> : value}</span>
-    {loading ? <PixelGauge pct={0} tone="neutral" /> : gauge !== undefined && <PixelGauge pct={gauge} tone={tone} />}
-    {dots !== undefined && !loading && <Dots filled={dots} tone={tone} />}
-    {/* A tile with neither keeps the gauge's room, so every label in a row sits on one line. */}
-    {!loading && gauge === undefined && dots === undefined && <span className="pgauge pgauge-blank" style={{ height: 16 }} aria-hidden="true" />}
     <span className="glance-label">{label}</span>
-    {loading ? <span className="glance-line" aria-hidden="true">&nbsp;</span> : line && <span className="glance-line">{line}</span>}
+    <span className="glance-mid">
+      <span className="glance-value num">{loading ? <span className="glance-wait" role="img" aria-label="Loading"><LedMatrix pattern="scan" size={16} /></span> : value}</span>
+      {loading ? <PixelGauge pct={0} tone="neutral" height={10} columns={10} /> : gauge !== undefined && <PixelGauge pct={gauge} tone={tone} height={10} columns={10} />}
+      {dots !== undefined && !loading && <Dots filled={dots} tone={tone} />}
+    </span>
+    {loading ? <span className="glance-line" aria-hidden="true">&nbsp;</span> : line && <span className="glance-line" title={lineTitle}>{line}</span>}
   </>;
   const cls = `glance glance-${tone}`;
   return target && detail

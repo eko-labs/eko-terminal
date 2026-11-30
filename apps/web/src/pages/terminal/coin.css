@@ -1,37 +1,59 @@
-/* Coin header: the symbol is the page title; under it one row of tags (heat, address, launchpad, stage), then one row
-   of figures. The price is the big stat; the rest are label + inline stat pairs on the same baseline. */
-.coin-head{display:flex;flex-direction:column;gap:12px;margin-bottom:20px;padding-bottom:18px;border-bottom:1px solid var(--rule2)}
-.coin-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;min-width:0}
-.coin-id{display:flex;align-items:baseline;gap:4px 16px;min-width:0;flex:1 1 auto}
-.coin-id h1{flex:0 1 auto;max-width:100%;margin-top:0}
-.coin-name{flex:0 100 auto;min-width:0;font:var(--type-section);font-weight:400;letter-spacing:var(--type-section-ls);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.coin-actions{display:flex;gap:8px;flex:none}
+/* Single-strip flight deck: identity, live market and actions above a quiet metadata rail. */
+.coin-deck{background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);overflow:hidden;margin-bottom:18px}
+.coin-head{min-width:0}
+.coin-title-row{padding:13px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px 18px;flex-wrap:wrap;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 44%)}
+.coin-id{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%;flex:1 1 auto}
+.coin-id h1{display:flex;align-items:center;gap:10px;flex:0 1 auto;min-width:0;max-width:100%;margin:0;padding:0;font:600 24px/1.05 var(--display);letter-spacing:-.03em}
+.coin-title-symbol{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coin-name{flex:0 100 auto;min-width:0;max-width:18ch;font:400 14px/1.2 var(--sans);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .coin-name :is(.untrusted,.untrusted-value){display:inline;white-space:nowrap;overflow-wrap:normal}
-/* Phones: symbol and actions share the first line, the name takes a fixed second line, so the block keeps one height. */
-@media(max-width:700px){
- .coin-title-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 22px;align-items:center;gap:0 12px}
- .coin-id{display:contents}
- .coin-id h1{grid-area:1/1;min-width:0}
- .coin-actions{grid-area:1/2}
- .coin-name{grid-area:2/1/3/3;align-self:start;font:var(--type-body);color:var(--muted)}
-}
-.coin-id-meta{display:flex;flex-direction:column;gap:12px;min-width:0}
-.coin-tags{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;font:var(--type-meta);color:var(--ink2)}
+.coin-verdict-hit{position:relative;display:inline-flex;align-items:center;min-width:0;max-width:100%;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
+.coin-verdict-hit .verdict{min-width:0;max-width:100%;height:28px;font-size:11.5px}
+.coin-verdict-hit .verdict-detail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coin-verdict-hit .guard-chip{flex-wrap:wrap}
+.coin-verdict-hit:hover .verdict{filter:brightness(1.2)}
+.coin-verdict-hit:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.coin-verdict-fall{position:absolute;right:0;top:-13px;pointer-events:none}
+.coin-head-right{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px 18px;min-width:0;max-width:100%;margin-left:auto}
+.coin-actions{display:flex;align-items:center;gap:6px;flex:none}
+.coin-actions .btn{height:28px;min-height:28px;padding:0 8px;gap:5px;font-size:11.5px;white-space:nowrap}
+.coin-actions .btn svg{width:13px;height:13px}
+.coin-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin:0;min-width:0}
+.coin-stat{display:inline-flex;align-items:baseline;gap:5px;min-width:0;white-space:nowrap}
+.coin-stat dt{font:400 10px/1.2 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
+.coin-stat dd{margin:0;font:400 11.5px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.coin-stat dd.up{color:var(--up)}.coin-stat dd.down{color:var(--muted)}
+.coin-price b{font:500 21px/1.1 var(--mono);letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.coin-meta-bar{background:var(--plate);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:7px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;font:400 11.5px/1.2 var(--mono);color:var(--muted)}
+.coin-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
 .coin-tags .heat-tag,.coin-tags .bluechip{flex:none}
-.coin-ca{display:inline-flex;align-items:center;gap:4px;min-width:0}
-.coin-ca .coin-addr{font:var(--type-stat-inline);font-size:12px;font-weight:400;color:var(--ink2)}
-.coin-elsewhere{display:inline-flex;align-items:center;gap:4px;height:24px;margin-left:4px;padding:0 8px;border:1px solid var(--btn-edge);border-radius:var(--r1);font:var(--type-meta);color:var(--ink);text-decoration:none;white-space:nowrap}
-.coin-elsewhere:hover{border-color:var(--btn-edge-hi);background:var(--btn-hover)}
-.coin-elsewhere svg{width:12px;height:12px;flex:none}
+.coin-ca{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0}
+.coin-ca .coin-addr{font:inherit;color:var(--ink2);white-space:nowrap}
+.coin-ca .coin-copy{width:24px;height:24px;min-height:24px}
+.coin-elsewhere{display:inline-flex;align-items:center;gap:3px;font:inherit;color:var(--muted);text-decoration:none;white-space:nowrap}
+.coin-elsewhere:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.coin-elsewhere svg{width:11px;height:11px;flex:none}
 .coin-facts{display:inline-flex;flex-wrap:wrap;align-items:center;row-gap:4px;min-width:0}
 .coin-fact{white-space:nowrap}
 .coin-fact+.coin-fact::before{content:'·';margin:0 8px;color:var(--faint)}
-.coin-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px;margin:0}
-.coin-stat{display:inline-flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
-.coin-stat dt{font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--faint)}
-.coin-stat dd{margin:0;font:var(--type-stat-inline);letter-spacing:var(--type-stat-inline-ls);color:var(--ink)}
-.coin-stat dd.up{color:var(--up)}.coin-stat dd.down{color:var(--muted)}
-.coin-price b{font:var(--type-stat);letter-spacing:var(--type-stat-ls);font-variant-numeric:tabular-nums;color:var(--ink)}
+.coin-evidence-cta{padding:0;border:0;background:none;color:var(--muted);font:inherit;white-space:nowrap;cursor:pointer}
+.coin-evidence-cta:hover{color:var(--accent)}
+.coin-evidence-cta:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:700px){
+ .coin-title-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;padding:12px}
+ .coin-id,.coin-head-right{display:contents}
+ .coin-id h1{grid-area:1/1;min-width:0;font-size:21px}
+ .coin-actions{grid-area:1/2;justify-content:flex-end;flex-wrap:nowrap}
+ .coin-actions .btn{padding:0 8px}
+ .coin-actions .btn svg{display:none}
+ .coin-name{display:none}
+ .coin-verdict-hit{grid-area:2/1/3/3;justify-self:start;max-width:100%}
+ .coin-price{grid-area:3/1/4/3;justify-content:flex-start;gap:6px 12px}
+ .coin-price .coin-stat-price{flex-basis:100%;justify-content:flex-start}
+ .coin-price b{font-size:20px}
+ .coin-meta-bar{padding:8px 12px;gap:8px}
+ .coin-tags{gap:6px 10px}
+}
 .coin-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
 .coin-aside{position:sticky;top:calc(var(--header) + var(--subnav) + 16px);display:flex;flex-direction:column;gap:14px}
 .coin-tabs{margin:22px 0 18px}
@@ -228,9 +250,6 @@
 /* A narrow card keeps the compact window table: the bar moves to its own line. */
 @container(max-width:560px){.cfw-row,.coin-flow-windows.compact .cfw-row{grid-template-columns:36px repeat(3,minmax(0,1fr));gap:6px 10px}.cfw-head>:nth-child(2),.cfw-head>:nth-child(6),.cfw-row>:nth-child(6){display:none}.cfw-bar{grid-column:2/-1;grid-row:2}}
 @media(max-width:700px){
- .coin-head{gap:12px;padding-bottom:14px;margin-bottom:14px}
- .coin-id{gap:4px 10px}
- .coin-price{gap:6px 16px}
  .coin-findings{margin-top:20px}
  .coin-card-panel{padding:0 12px}
  .ov-pair{grid-template-columns:1fr}.ov-pair>*+*>.sec:first-child{border-top:1px solid var(--rule);padding-top:14px}
@@ -240,19 +259,6 @@
  .coin-wallet-grid{grid-template-columns:1fr}
  .coin-page .supply-row{grid-template-columns:96px minmax(30px,1fr) auto}
 }
-
-/* Layout shift: the coin header holds the height it will have once the coin loads, so the chart and panels below never
-   jump. For that the rows take the same shape at every phone width: the tags (44px touch targets) on one line and the
-   launchpad facts on their own; the price with its 1h and 24h moves on one line and FDV and liquidity under it. The
-   reserve is then exact, both while loading and after (no gap where a row would have fit on one line). */
-.coin-id-meta{min-height:68px}
-@media(max-width:700px){
- .coin-facts{flex-basis:100%}
- .coin-price .coin-stat:nth-child(n+4){order:2}
- .coin-price::after{content:"";flex-basis:100%;order:1}
- .coin-id-meta{min-height:131px}
-}
-
 
 /* Chart settings (volume, log scale, moving averages): a small menu beside the timeframes. */
 .coin-page .cc-settings{position:relative;font-size:12px;flex:none}
@@ -265,45 +271,41 @@
 .coin-page .cc-settings-menu hr{border:0;border-top:1px solid var(--rule2);margin:4px 0}
 @media(pointer:coarse){.coin-page .cc-settings-menu .check{min-height:44px}}
 
-/* ---- Glance band ----------------------------------------------------------------------------------------------------
-   Built from the radar's own parts: the verdict in the site's verdict chip, made large, with its flags after it; the
-   readouts in the radar's head-stat style (a monospace figure, the radar's pixel bars as a gauge, a label under it). */
-.glance-band{display:grid;grid-template-columns:minmax(260px,.9fr) minmax(0,2fr);gap:18px 40px;align-items:end;margin:4px 0 22px;padding:0 0 20px;border-bottom:1px solid var(--rule)}
-.glance-head{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* Glance telemetry: equal-width readouts, separated only by one-pixel hairlines. */
+.glance-band{min-width:0}
+.glance-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;min-width:0;background:var(--rule)}
 .glance-cell{min-width:0;display:flex}
 .glance-cell>*{flex:1;min-width:0}
-.glance-verdict-hit{display:flex;padding:0;background:none;border:0;width:100%;text-align:left;color:inherit;cursor:pointer}
-.glance-verdict-hit:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
-.gv{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
-.gv-label,.glance-label{font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--muted);white-space:nowrap}
-.gv .verdict{height:44px;padding:0 18px 0 14px;gap:10px;border-radius:var(--r2);font:600 22px/1 var(--sans);letter-spacing:.01em}
-.gv .verdict svg{width:20px;height:20px}
-.gv .guard-chip .verdict{height:44px}
-.gv-flags{font:var(--type-body);color:var(--ink);max-width:40ch}
-/* The coral fall that plays once when a coin turns Danger while open: at the end of the label row above the chip, out of the layout. */
-.gv{position:relative}.led.gv-fall{position:absolute;top:-5px;right:0}
-.glance-wait .led{vertical-align:-2px}
-.glance-verdict-hit:hover .gv-flags{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--rule3)}
-.glance{display:flex;flex-direction:column;align-items:flex-start;gap:6px;width:100%;padding:0;background:none;border:0;text-align:left;color:var(--ink);font:inherit}
+.glance{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;min-width:0;padding:12px 14px 11px;background:var(--panel);border:0;border-radius:0;text-align:left;color:var(--ink);font:inherit;transition:background .15s}
 button.glance{cursor:pointer}
+.glance:hover{background:#061018}
 button.glance:hover .glance-label{color:var(--ink)}
-button.glance:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
-.glance-value{font:var(--type-stat);letter-spacing:var(--type-stat-ls);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+button.glance:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.glance-label{font:400 10px/1.2 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.glance-mid{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:22px}
+.glance-value{min-width:0;font:400 20px/1.1 var(--mono);letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.glance-good .glance-value{color:var(--accent)}
 .glance-bad .glance-value{color:var(--danger)}
-.glance-line{font:var(--type-meta);color:var(--muted);max-width:26ch}
+.glance-line{font:400 11.5px/1.2 var(--sans);color:var(--muted);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .glance-wait{color:var(--faint)}
-.glance-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:18px 28px;align-items:start;min-width:0}
-.glance-head .glance-cell+.glance-cell .glance{flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:12px;row-gap:4px}
-.glance-head .glance-cell+.glance-cell .glance-label{order:-1;flex-basis:100%}
-.glance-head .glance-cell+.glance-cell .glance-line{flex-basis:100%;max-width:44ch}
+.glance-wait .led{vertical-align:-2px}
 .pgauge{position:relative;display:block;width:96px}
 .pgauge>span{position:absolute;inset:0}
 .pgauge-track{opacity:.35}
+.glance-mid .pgauge{width:52px;flex:0 0 52px}
 .dots{display:inline-flex;align-items:center;gap:4px}
 .dots i{width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--rule3)}
 .dots i.on{background:var(--tone,var(--accent));box-shadow:none}
 .dots-good{--tone:var(--clear)}.dots-watch{--tone:var(--monitor)}.dots-bad{--tone:var(--danger)}
-@media(max-width:1100px){.glance-band{grid-template-columns:1fr;align-items:start}}
+.glance-mid .dots{flex:none;gap:2px;height:10px}
+.glance-mid .dots i{width:3px;height:3px}
+/* Keep seven tiles on one row even when the desktop sidebar narrows the deck. */
+@media(min-width:1101px){.glance-row:has(>:nth-child(7)){grid-template-columns:repeat(7,minmax(0,1fr))}}
+@media(min-width:701px) and (max-width:1100px){.glance-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){
+ .glance-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .glance-row>:nth-child(n+7){display:none}
+}
 
 /* ---- Tool row under the chart: one segmented control, like the chart's own; one panel open under it. ------------- */
 .coin-tools{margin:12px 0 20px}
@@ -376,10 +378,6 @@ button.glance:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
  font:var(--type-panel);letter-spacing:var(--type-panel-ls);color:var(--ink);max-width:64ch;margin:0 0 14px;text-wrap:pretty}
 
 @media(max-width:700px){
- .glance-row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;gap:24px}
- .glance-row::-webkit-scrollbar{display:none}
- .glance-row .glance-cell{flex:0 0 auto;scroll-snap-align:start}
- .gv .verdict{height:38px;font-size:19px}
  .ov-compact{grid-template-columns:1fr}
  .coin-page .coin-chart-phone-options{flex-wrap:nowrap;gap:4px;align-items:stretch}
  .coin-page .coin-chart-phone-options .seg button{padding-left:6px;padding-right:6px}
@@ -388,30 +386,6 @@ button.glance:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
  .coin-tools-row{display:flex;width:100%}
  .coin-tools-row .btn{flex:1}
 }
-/* Organized band: the verdict in its own column, a rule, then every stat (the odds first) in one aligned row. */
-.glance-band{grid-template-columns:minmax(220px,max-content) minmax(0,1fr);gap:18px 0;align-items:stretch}
-.glance-head{justify-content:center;padding-right:32px;margin-right:32px;border-right:1px solid var(--rule)}
-.glance-row{grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:18px 24px}
-.glance-row .glance-value{font-size:24px}
-.glance-row .dots i{width:6px;height:6px}
-.glance-row .dots{height:16px;gap:3px}
-@media(max-width:1100px){.glance-head{padding-right:0;margin-right:0;border-right:0;padding-bottom:18px;border-bottom:1px solid var(--rule)}}
-/* The verdict chip carries the brand's dither, as the primary buttons do: ink dots on a solid plate, light dots on an
-   outline. */
-.gv .verdict.danger{background:var(--dither-ink) 0 0/var(--dither-size),var(--danger)}
-.gv .verdict.monitor{background:var(--dither-dots) 0 0/var(--dither-size),var(--monitor-bg)}
-.gv .verdict.clear{background:var(--dither-dots) 0 0/var(--dither-size),var(--clear-bg)}
-.gv-flags{max-width:32ch}
-@media(max-width:1100px){
- .glance-band{grid-template-columns:1fr}
- .glance-head{padding-right:0;margin-right:0;border-right:0;padding-bottom:18px;border-bottom:1px solid var(--rule)}
- .gv{flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:14px}
- .gv-label{flex-basis:100%}
- .gv-flags{max-width:none}
-}
-/* A denser ink dither on the large chip, so it reads as texture, like the site's dithered keys. */
-.gv .verdict.danger{background:radial-gradient(#04111a47 .9px,transparent 1px) 0 0/3px 3px,var(--danger)}
-
 /* ---- Trade panel as the main action: a stronger edge and a bigger title on desktop; on a phone the collapsed sheet
    is two big buttons, Buy and Sell, always on screen. ------------------------------------------------------------ */
 .coin-aside .coin-trade{border-color:#2a4b63;background:linear-gradient(180deg,#8fcaf014,transparent 40%),var(--panel);box-shadow:inset 0 1px 0 #8fcaf02e}
@@ -444,30 +418,11 @@ button.glance:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 .coin-page .cc-settings:not([open])>.cc-settings-menu{display:none}
 @media(max-width:700px){
  .coin-page .coin-chart-phone-options .cc-settings-menu{left:auto;right:0}
- /* The symbol is the page's title: it gets the whole first line; the name and Watch / Share share the second. */
- .coin-title-row{grid-template-rows:auto auto;row-gap:8px}
- .coin-id h1{grid-area:1/1/2/3;font-size:clamp(30px,10.5vw,40px)}
- .coin-name{grid-area:2/1;align-self:center}
- .coin-actions{grid-area:2/2}
- /* Every stat on screen at once, two to a row, instead of a sideways scroller that hides all but two. With more than
-    two stats, each keeps its figure, gauge and label; the line under it waits for the detail tab. */
- .glance-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;scroll-snap-type:none;gap:20px 20px}
- .glance-row .glance-cell{min-width:0}
- .glance-row:has(>:nth-child(3)) .glance-line{display:none}
+
 }
 .pb-rules{margin-top:12px}
-/* Phones: the verdict's flags always take their own line under the chip, and a tile's line holds two lines, so the band
-   has one height while loading and after. */
-@media(max-width:700px){
- .gv-flags{flex-basis:100%}
- .glance-row .glance-line{min-height:2lh}
-}
 /* The deployer record, once under the verdict reasons: muted, with room before the checks. */
 #coin-evidence .verdict-reasons+.pb-hist{margin:-4px 0 14px;color:var(--muted)}
-/* Phones: at most four stats, the first four in the page's order (the odds, can you sell, dev sells, bundle); the rest
-   stay one tap away in the detail tabs, so the chart is still on the first screen. */
-@media(max-width:700px){.glance-row>:nth-child(n+5){display:none}}
-
 /* One fold style everywhere: a chevron and a sentence-case line in the meta face (the coin details, the flow, the
    evidence under each check and the trade panel's Details all open the same way). */
 .coin-page .sec-fold-top>summary,.coin-page .ov-compact .ov-flow .sec-fold>summary{font:var(--type-meta);letter-spacing:normal;text-transform:none;color:var(--muted)}
@@ -477,23 +432,11 @@ button.glance:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 .ev[open]>summary::before{transform:rotate(45deg) translate(-1px,-1px)}
 .ev summary:hover{color:var(--ink)}
 .verdict-more .pb-hist{color:var(--muted)}
-/* Desktop: up to six stats sit on one line beside the verdict, none left alone on a second row. */
-@media(min-width:1101px){.glance-row{grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:18px 18px}}
 #coin-evidence .verdict-lead{margin-bottom:8px}
 #coin-evidence .verdict-more{display:block;margin:0 0 14px}
-/* Tiles keep a tile's width and pack beside the verdict: two or three stats never spread across the whole band with
-   gaps between them (auto-fit stretched each column to fill the row). */
-@media(min-width:701px){.glance-row{grid-template-columns:repeat(auto-fill,150px);justify-content:start;gap:20px 32px}.glance-row>:nth-child(n+9){display:none}}
-.glance .pgauge-blank{visibility:hidden}
-/* The glance verdict while the card loads ("Checking…" with its LED) keeps the width the waiting chip always had, so the
-   glance row reflows no further than before when the card lands. */
-@media(min-width:900px){.gv .verdict.scanning{min-width:11.4em;justify-content:flex-start}}
 /* Framed trade aside (wide screens): its glow belongs to the frame, so the dotted header and the panel under it share
    the frame's edges instead of the panel sitting 16px in on a lighter box. */
 @media(min-width:1101px){
  .coin-aside{background:linear-gradient(180deg,#8fcaf014,transparent 40%),var(--panel);border-color:#2a4b63;box-shadow:inset 0 1px 0 #8fcaf02e}
  .coin-aside .coin-trade{background:none;box-shadow:none}
 }
-
-.coin-id h1{display:flex;align-items:center;gap:10px}
-.coin-title-symbol{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

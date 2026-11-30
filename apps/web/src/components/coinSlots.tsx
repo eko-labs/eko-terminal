@@ -53,21 +53,14 @@ export function useCoinDetail() { return useContext(CoinDetail); }
 /** The DOM id of a feature section, for scrolling to it. */
 export const sectionAnchor = (id: string) => `coin-section-${id}`;
 
-/**
- * The glance band: the page's own tiles and the features' tiles, by order. The verdict (order 0) reads large in the
- * left column; the rest (EKO Quant's odds first) are stats in one row beside it. `tone` is the
- * verdict's, so the headline carries it.
- */
+/** The coin's check tiles and feature tiles share one ordered strip; its verdict lives in the header. */
 export function GlanceRow({ own, tone = 'neutral' }: { own: { order: number; node: ReactNode }[]; tone?: string }) {
   const coin = useContext(CoinAddress), slots = useCoinSlots().filter(s => s.glance);
   const tiles = [...own.map(t => ({ ...t, key: `own-${t.order}` })),
     ...(coin ? slots.map((s, i) => { const Tile = s.glance!.component; return { order: s.glance!.order, key: `f-${i}`, node: <Suspense fallback={null}><Tile coin={coin} /></Suspense> }; }) : [])]
     .sort((a, b) => a.order - b.order);
-  // The verdict (order 0) has the left column to itself; every other tile is a stat in one row beside it.
-  const head = tiles.filter(t => t.order < 5), rest = tiles.filter(t => t.order >= 5);
   return <section className={`glance-band glance-band-${tone}`} aria-label="At a glance">
-    <div className="glance-head">{head.map(t => <div className="glance-cell" key={t.key}>{t.node}</div>)}</div>
-    <div className="glance-row" role="list">{rest.map(t => <div role="listitem" className="glance-cell" key={t.key}>{t.node}</div>)}</div>
+    <div className="glance-row" role="list">{tiles.map(t => <div role="listitem" className="glance-cell" key={t.key}>{t.node}</div>)}</div>
   </section>;
 }
 

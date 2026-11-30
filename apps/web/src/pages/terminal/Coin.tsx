@@ -7,7 +7,7 @@ import { AnalysisPolicyNotice, AnalysisPolicyScope } from '../../components/Poli
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { z } from 'zod';
 import { AgentSchema, BurnEventSchema, RadarRowSchema, type Agent, type BurnEvent, type RadarRow } from '@eko/shared';
-import { HeatTag, LedMatrix, LedWait, Tabs, TabPanel, UntrustedText, inertText, VerdictChip } from '../../components/ui';
+import { HeatTag, LedMatrix, LedWait, Tabs, TabPanel, UntrustedText, inertText, VerdictChip, useTurnedTo } from '../../components/ui';
 import { ChartStage } from '../../components/chart/ChartStage';
 import { IconLab, IconOut } from '../../components/icons';
 import type { CoinTimeframe } from '../../components/chart/coinMath';
@@ -62,6 +62,7 @@ function CoinPage({address}:{address:string}){
  const identity=card?.identity??guardData.card?.identity??knownCoinIdentity(address);
  const primaryGuard=guardData.assessment?.mode==='active'?guardData.assessment:verdict?.guardV2?.mode==='active'?verdict.guardV2:undefined;
  const headerGuard=primaryGuard??(!verdict?guardData.assessment??undefined:undefined);
+ const [fell, settled]=useTurnedTo(verdict?.level, 'danger');
  useEffect(()=>{const ac=new AbortController();setRowWait(true);void fetchCoinRow(address,ac.signal).then(r=>{setRow(r);setRowWait(false);}).catch(e=>{if((e as Error).name!=='AbortError')setRowWait(false);});if(MOCKS || me?.account.wallet) void fetchParsed('/agents',z.object({agents:z.array(AgentSchema)}),{signal:ac.signal}).then(r=>setAgents(r.agents.filter(a=>a.kind==='onchain'))).catch(()=>undefined);return()=>ac.abort();},[address, me?.account.wallet]);
  // TODO(spec): PublicConfig has no own-token address field. Use an explicit deployment address; never infer it from an untrusted symbol.
  const ownToken=!!import.meta.env.VITE_EKO_TOKEN_ADDRESS&&address.toLowerCase()===String(import.meta.env.VITE_EKO_TOKEN_ADDRESS).toLowerCase();
@@ -87,22 +88,24 @@ function CoinPage({address}:{address:string}){
  const showEvidence=()=>{useOnboarding.getState().markStep('open_evidence');setTab('Overview');setEvidence(true);const id=headerGuard&&headerGuard.mode!=='active'?'guard-shadow-evidence':'coin-evidence';requestAnimationFrame(()=>{document.getElementById(id)?.scrollIntoView({block:'nearest'});document.getElementById(id)?.focus();});};
  const verdictActivity=card?coinVerdictActivity(card,serverNow()):row;
  const stateLabel=verdict?noMatchLabel({...verdictActivity,verdict:verdict.level,guardV2:primaryGuard}):undefined;
- const verdictChip=headerGuard?<button data-tour="verdict" className="coin-verdict-button" aria-label="Open verdict evidence" onClick={showEvidence}><VerdictChip level="pending" guard={headerGuard} showGaps={false}/></button>:verdict?<button data-tour="verdict" className="coin-verdict-button" aria-label="Open verdict evidence" onClick={showEvidence}><VerdictChip level={verdict.level} guard={primaryGuard} showGaps={false} evaluatedPlaybooks={verdict.evaluatedPlaybooks} meta={card?.meta} stateLabel={stateLabel} historyPartial={verdict.historyPartial} detail={top?playbookName(top.id,top.level):undefined}/></button>:<VerdictChip level="pending" verdictPending/>;
+ const verdictChip=<VerdictChip level={verdict?.level??'pending'} guard={headerGuard} showGaps={false} verdictPending={!card&&!verdict&&!headerGuard} evaluatedPlaybooks={verdict?.evaluatedPlaybooks} meta={card?.meta} stateLabel={stateLabel} historyPartial={verdict?.historyPartial} detail={!headerGuard&&top?playbookName(top.id,top.level):undefined}/>;
+ const evidenceLabel=!headerGuard&&(verdict?.level==='danger'||verdict?.level==='monitor')?`Why ${verdict.level==='danger'?'Danger':'Monitor'}? Open evidence →`:'Open evidence →';
  const elsewhere=[coinElsewhere(address,identity?.stage),coinExplorer(address)].filter((l,i,all):l is NonNullable<typeof l>=>!!l&&all.findIndex(o=>o?.label===l.label)===i);
  const changeText=(v:number)=>row?.unavailable?.includes('change') ? NOT_CHECKED : pct(v);
  const labelsOff=data.labelsUnavailable || card?.meta?.flow?.unavailable;
  const nowSec=Math.floor(Date.now()/1000);
  return <CoinSlotScope coin={address}><CoinDetailScope value={detail}><AnalysisPolicyScope><div onClickCapture={e=>{const target=(e.target as HTMLElement).closest('summary')?.parentElement;if(target?.classList.contains('ev'))useOnboarding.getState().markStep('open_evidence');}} className="shell-page coin-page" style={{'--trade-sheet-clearance':`${sheetHeight}px`} as CSSProperties}>{data.error&&<div role="status" className="coin-error">{data.error} <button className="btn" onClick={data.retry}>Retry</button></div>}
+ <section className="coin-deck" aria-label="Coin flight deck">
  <header className="coin-head">
   <div className="coin-title-row">
    <div className="coin-id">
-    <h1 title={`$${identity?inertText(identity.symbol.text):address}`}><CoinAvatar symbol={identity?.symbol.text ?? ""} imageUrl={card?.identity.imageUrl ?? row?.imageUrl} size={42} /><span className="coin-title-symbol">{identity?<Decode text={`$${inertText(identity.symbol.text)}`}><span>$<UntrustedText value={identity.symbol}/></span></Decode>:'Coin'}</span></h1>
+    <h1 title={`$${identity?inertText(identity.symbol.text):address}`}><CoinAvatar symbol={identity?.symbol.text ?? ""} imageUrl={card?.identity.imageUrl ?? row?.imageUrl} size={40} /><span className="coin-title-symbol">{identity?<Decode text={`$${inertText(identity.symbol.text)}`}><span>$<UntrustedText value={identity.symbol}/></span></Decode>:'Coin'}</span></h1>
     {identity&&<span className="coin-name"><UntrustedText value={identity.name}/></span>}
+    <button type="button" data-tour="verdict" className="coin-verdict-hit" aria-label="Open verdict evidence" onClick={showEvidence}>
+     {fell&&<LedMatrix className="coin-verdict-fall" pattern="fall" tone="coral" size={18} cycles={1} onDone={settled}/>}{verdictChip}
+    </button>
    </div>
-   <div className="coin-actions"><WatchButton kind="coin" target={address}/>{config?.flags.deep_research&&<button className="btn" onClick={()=>void api('/research',{body:{target:address}}).then(()=>toast({kind:'info',title:'Deep Research started'})).catch(()=>toast({kind:'error',title:'Could not start Deep Research.'}))}><IconLab/>Deep Research</button>}<button className="btn" onClick={()=>void navigator.clipboard?.writeText(location.href).then(()=>toast({kind:'ok',title:'Share link copied'})).catch(()=>toast({kind:'error',title:'Could not copy the share link.'}))}><IconOut/>Share</button></div>
-  </div>
-  <div className="coin-id-meta">
-   <div className="sub coin-tags">{row&&<HeatTag heat={displayHeat({...row,verdict:verdict?.level??row.verdict})}/>}<BlueChipBadge value={card?.blueChip} /><span className="coin-ca"><span className="addr coin-addr" title={address}>{short(address)}</span><button className="iconbtn coin-copy" aria-label="Copy address" title="Copy address" onClick={()=>void navigator.clipboard?.writeText(address).then(()=>toast({kind:'ok',title:'Address copied'})).catch(()=>undefined)}>⧉</button>{elsewhere.map(l=><a key={l.label} className="coin-elsewhere" href={l.href} target="_blank" rel="noopener noreferrer" title={`Open on ${l.label}`}>{l.label}<IconOut/></a>)}</span>{(identity||row)&&<span className="coin-facts">{identity&&<><span className="coin-fact">{launchpadLabel(identity.launchpad, identity.stage === 'graduated')}</span>{quotedIn(card?.identity.quoteSymbol??row?.quoteSymbol)&&<span className="coin-fact" title={`Quoted in ${card?.identity.quoteSymbol??row?.quoteSymbol}`}>{quotedIn(card?.identity.quoteSymbol??row?.quoteSymbol)}</span>}<span className="coin-fact">{identity.stage==='graduated'?'Migrated':identity.stage==='unknown'?'Stage not checked':POOL_LAUNCHPADS.has(identity.launchpad)?'Uniswap pool':`Curve ${card?.identity.curvePct??'—'}%`}</span></>}{row&&<span className="coin-fact coin-age">{formatAge(row.ageSec)} old</span>}</span>}</div>
+   <div className="coin-head-right">
    <dl className="coin-price">
     <div className="coin-stat coin-stat-price"><dt className="sr-only">Price</dt><dd><b>{px===undefined || row?.priceUnavailable ? (!data.card&&!data.verdict&&!data.error ? <span className="glance-wait" role="img" aria-label="Loading"><LedMatrix pattern="scan" size={18} /></span> : NOT_CHECKED) : <Roll value={formatCoinPrice(px)}/>}</b></dd></div>
     {!row&&rowWait&&['1h','24h','FDV','Liquidity'].map(l=><div key={l} className="coin-stat coin-stat-wait"><dt>{l}</dt><dd><span className="glance-wait" role="img" aria-label="Loading"><LedMatrix pattern="scan" size={12} /></span></dd></div>)}
@@ -111,12 +114,19 @@ function CoinPage({address}:{address:string}){
     {row&&<div className="coin-stat" title="Fully diluted value: price × total supply, the same figure as Radar"><dt>FDV</dt><dd className="num">{row.marketCapUsd===undefined||row.unavailable?.includes('marketCap') ? NOT_CHECKED : usd(row.marketCapUsd)}</dd></div>}
     {row&&!row.unavailable?.includes('liquidity')&&<div className="coin-stat"><dt>{identity&&identity.launchpad!=='pons'?'In pool':identity?.stage==='curve'?'In curve':'Liquidity'}</dt><dd className="num">{usd(row.liquidityUsd)}</dd></div>}
    </dl>
+   <div className="coin-actions"><WatchButton kind="coin" target={address}/>{config?.flags.deep_research&&<button className="btn" onClick={()=>void api('/research',{body:{target:address}}).then(()=>toast({kind:'info',title:'Deep Research started'})).catch(()=>toast({kind:'error',title:'Could not start Deep Research.'}))}><IconLab/>Deep Research</button>}<button className="btn" onClick={()=>void navigator.clipboard?.writeText(location.href).then(()=>toast({kind:'ok',title:'Share link copied'})).catch(()=>toast({kind:'error',title:'Could not copy the share link.'}))}><IconOut/>Share</button></div>
+   </div>
+  </div>
+  <div className="coin-meta-bar">
+   <div className="sub coin-tags">{row&&<HeatTag heat={displayHeat({...row,verdict:verdict?.level??row.verdict})}/>}<BlueChipBadge value={card?.blueChip} /><span className="coin-ca"><span className="addr coin-addr" title={address}>{short(address)}</span><button className="iconbtn coin-copy" aria-label="Copy address" title="Copy address" onClick={()=>void navigator.clipboard?.writeText(address).then(()=>toast({kind:'ok',title:'Address copied'})).catch(()=>undefined)}>⧉</button>{elsewhere.map(l=><a key={l.label} className="coin-elsewhere" href={l.href} target="_blank" rel="noopener noreferrer" title={`Open on ${l.label}`}>{l.label}<IconOut/></a>)}</span>{(identity||row)&&<span className="coin-facts">{identity&&<><span className="coin-fact">{launchpadLabel(identity.launchpad, identity.stage === 'graduated')}</span>{quotedIn(card?.identity.quoteSymbol??row?.quoteSymbol)&&<span className="coin-fact" title={`Quoted in ${card?.identity.quoteSymbol??row?.quoteSymbol}`}>{quotedIn(card?.identity.quoteSymbol??row?.quoteSymbol)}</span>}<span className="coin-fact">{identity.stage==='graduated'?'Migrated':identity.stage==='unknown'?'Stage not checked':POOL_LAUNCHPADS.has(identity.launchpad)?'Uniswap pool':`Curve ${card?.identity.curvePct??'—'}%`}</span></>}{row&&<span className="coin-fact coin-age">{formatAge(row.ageSec)} old</span>}</span>}</div>
+   <button type="button" className="coin-evidence-cta" onClick={showEvidence}>{evidenceLabel}</button>
   </div>
  </header>
- <div className="coin-guard-status">{guardData.failed?<p role="status">{guardData.card||guardData.assessment?GUARD_REFRESH_FAILED:GUARD_UNAVAILABLE} <button className="btn btn-sm" onClick={guardData.retry}>Retry Guard</button></p>:null}</div>
  <CoinGlance card={card} verdict={verdict} row={row} guard={headerGuard} onVerdict={showEvidence}/>
+ </section>
+ <div className="coin-guard-status">{guardData.failed?<p role="status">{guardData.card||guardData.assessment?GUARD_REFRESH_FAILED:GUARD_UNAVAILABLE} <button className="btn btn-sm" onClick={guardData.retry}>Retry Guard</button></p>:null}</div>
  <div className="coin-grid"><div className="coin-center">
-  <ChartStage market={identity?inertText(identity.symbol.text):address} timeframe={tf} onTimeframe={setTf} bars={bars} markers={markers} supply={row?.marketCapUsd&&row.priceUsd?row.marketCapUsd/row.priceUsd:Number(card?.supply.circulating??1)} verdict={headerGuard?verdictChip:undefined} delayedSec={delay} ownToken={ownToken} burnWallet={config?.wallets.burn} launchTs={launchTs} labelsUnavailable={labelsOff} crewsEnabled={config?.flags.rug_ring_radar}/>
+  <ChartStage market={identity?inertText(identity.symbol.text):address} timeframe={tf} onTimeframe={setTf} bars={bars} markers={markers} supply={row?.marketCapUsd&&row.priceUsd?row.marketCapUsd/row.priceUsd:Number(card?.supply.circulating??1)} verdict={headerGuard?<button className="coin-verdict-button" aria-label="Open verdict evidence" onClick={showEvidence}>{verdictChip}</button>:undefined} delayedSec={delay} ownToken={ownToken} burnWallet={config?.wallets.burn} launchTs={launchTs} labelsUnavailable={labelsOff} crewsEnabled={config?.flags.rug_ring_radar}/>
   {(!bars.length||data.candlesUnavailable)&&!data.error&&<p role="status" className="coin-chart-status">{data.candlesLoading ? 'Loading indexed candles…' : data.candlesUnavailable ? SUB_MINUTE_UNAVAILABLE : <>{emptyTradeWindow(data.lastTradeTs)} {!fullHistory && data.lastTradeTs!=null && <button className="btn btn-sm" onClick={()=>setFullHistory(true)}>{FULL_HISTORY}</button>}</>}</p>}
   <ToolRow/>
   <section className="coin-findings" aria-labelledby="coin-findings-h">

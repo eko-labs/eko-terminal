@@ -4,11 +4,10 @@ import { GlanceRow } from '../../components/coinSlots';
 import { exitMeasured, sellCheckNotAvailable, sellCheckOf } from '../../lib/sellCheck';
 import { playbookName, usd } from './radarModel';
 import { PARTLY_CHECKED } from '../../copy/availability';
-import { LedMatrix, Shimmer, VerdictChip, useTurnedTo } from '../../components/ui';
 
 /**
  * The coin page's glance row: what a trader takes in within two seconds, before the chart. The page's own tiles are the
- * verdict (order 0), whether you can sell (10) and who holds it (70); features add theirs between (features.ts glance).
+ * sell check, pool backing, activity, owner powers and holders; features add theirs between (features.ts glance).
  * Every tile is a label, one short value and one plain line; the detail stays in the tabs below.
  */
 const LEVEL: Record<string, { word: string; tone: GlanceTone }> = {
@@ -84,21 +83,13 @@ export function activityGlance(row: RadarRow | null | undefined): { value: strin
   return { value: usd(v), line: [trades !== undefined ? `${trades} ${trades === 1 ? 'trade' : 'trades'}` : null, pace].filter(Boolean).join(' · '), tone: 'neutral' };
 }
 
-export function CoinGlance({ card, verdict, row, guard, onVerdict }: { card: CoinCard | null | undefined; verdict: Verdict | null | undefined; row?: RadarRow | null; guard?: unknown; onVerdict: () => void }) {
+export function CoinGlance({ card, verdict, row, guard }: { card: CoinCard | null | undefined; verdict: Verdict | null | undefined; row?: RadarRow | null; guard?: unknown; onVerdict: () => void }) {
   card = card ?? undefined; verdict = verdict ?? undefined;
   const v = verdictGlance(verdict), sell = sellGlance(card), backing = backingGlance(card, row), activity = activityGlance(row), owner = ownerGlance(card);
   // A coin EKO joined late has no holder count: its Top 10 tile would only say "Not checked", so a measured stat takes its place.
   const holders = card?.meta?.supply?.flags?.includes('history_partial') ? null : holdersGlance(card);
   const loading = !card && !verdict && !guard;
-  // A coin that turns Danger while it is open: a short coral fall beside the verdict, once (never on the first load).
-  const [fell, settled] = useTurnedTo(verdict?.level, 'danger');
   return <GlanceRow tone={v?.tone ?? 'neutral'} own={[
-    { order: 0, node: <button type="button" data-tour="verdict" className="glance-verdict-hit" onClick={onVerdict} aria-describedby="glance-verdict-hint">
-      {/* The verdict in the site's own chip, made large, with its strongest flags after it. */}
-      <span className="gv"><span className="gv-label">EKO says</span>
-        {fell && <LedMatrix className="gv-fall" pattern="fall" tone="coral" size={22} cycles={1} onDone={settled} />}
-        <VerdictChip level={verdict?.level ?? 'pending'} size="lg" ledSize={20} verdictPending={loading} showGaps={false} {...(verdict?.historyPartial ? { historyPartial: verdict.historyPartial } : {})} />
-        <span className="gv-flags">{v?.line ?? (loading ? <Shimmer>Reading the chain…</Shimmer> : 'Checks still running')}</span></span><span id="glance-verdict-hint" className="sr-only">Opens the evidence</span></button> },
     { order: 10, node: <GlanceTile label="Can you sell?" value={sell?.value ?? 'Not checked'} line={sell?.line} tone={sell?.tone ?? 'neutral'} loading={loading} {...(sell?.gauge !== undefined ? { gauge: sell.gauge } : {})}
       target={{ tab: 'Overview', section: 'coin-tradeability' }} /> },
     ...(backing || loading ? [{ order: 20, node: <GlanceTile label={backing?.label ?? 'Pool backing'} value={backing?.value ?? ''} line={backing?.line} tone={backing?.tone ?? 'neutral'} loading={loading} {...(backing?.gauge !== undefined ? { gauge: backing.gauge } : {})}
