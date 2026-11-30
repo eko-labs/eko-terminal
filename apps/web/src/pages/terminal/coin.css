@@ -1,7 +1,12 @@
-/* Single-strip flight deck: identity, live market and actions above a quiet metadata rail. */
-.coin-deck{background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);overflow:hidden;margin-bottom:18px}
+/* Single-strip flight deck: identity, live market and actions above a quiet metadata rail,
+   carrying the site's phosphor dot field and corner notch (matching Trade this coin and Hot tiles). */
+.coin-deck{position:relative;background:var(--panel);border:1px solid #1b3446;border-radius:var(--r3);box-shadow:inset 0 1px 0 #8fcaf024;overflow:hidden;margin-bottom:18px}
+.coin-deck::after{content:'';position:absolute;left:-1px;top:-1px;width:28px;height:2px;background:var(--accent);opacity:.9;border-top-left-radius:var(--r3);pointer-events:none}
 .coin-head{min-width:0}
-.coin-title-row{padding:13px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px 18px;flex-wrap:wrap;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 7%,transparent),transparent 44%)}
+.coin-title-row{padding:13px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px 18px;flex-wrap:wrap;background-color:var(--panel);background-image:radial-gradient(color-mix(in srgb,var(--accent) 26%,transparent) .75px,transparent .85px);background-size:4px 4px}
+.coin-deck:has(.coin-verdict-hit .verdict.danger){border-color:#5a3431;box-shadow:inset 0 1px 0 #f08c7e2b}
+.coin-deck:has(.coin-verdict-hit .verdict.danger)::after{background:var(--danger)}
+.coin-deck:has(.coin-verdict-hit .verdict.danger) .coin-title-row{background-image:radial-gradient(color-mix(in srgb,var(--danger) 28%,transparent) .75px,transparent .85px)}
 .coin-id{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%;flex:1 1 auto}
 .coin-id h1{display:flex;align-items:center;gap:10px;flex:0 1 auto;min-width:0;max-width:100%;margin:0;padding:0;font:600 24px/1.05 var(--display);letter-spacing:-.03em}
 .coin-title-symbol{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
