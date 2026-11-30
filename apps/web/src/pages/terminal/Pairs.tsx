@@ -42,12 +42,12 @@ const META = {
 };
 // One fixed height per column (the list is windowed): identity, three lines of numbers and the action row.
 const GRAD_TITLE = CHAIN_COPY.gradTitle, PAD = CHAIN_COPY.padFilter;
-const PAIR_HEIGHT = 176;
-const GUARD_PAIR_HEIGHT = 244;
+const PAIR_HEIGHT = 196;
+const GUARD_PAIR_HEIGHT = 256;
 // A row without a Guard 2 result shows its grade alone, so only a real assessment needs the taller row.
 const hasGuardLabels = (row: PairRow) => row.guardV2 != null || !!row.guardRefreshFailed;
 /** Dollar amounts on a card keep one decimal under $100K so a coin's liquidity and market cap visibly move. */
-export const cardUsd = (v: number) => v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e5 ? `$${Math.round(v / 1000)}K` : v >= 1000 ? `$${(v / 1000).toFixed(1)}K` : `$${Math.round(v)}`;
+export const cardUsd = (v: number) => v >= 1e12 ? `$${(v / 1e12).toFixed(1)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e5 ? `$${Math.round(v / 1000)}K` : v >= 1000 ? `$${(v / 1000).toFixed(1)}K` : `$${Math.round(v)}`;
 const share = (v: number) => `${v >= 10 ? Math.round(v) : Math.round(v * 10) / 10}%`;
 function Metric({ label, children, tone, title }: { label: string; children: React.ReactNode; tone?: 'up' | 'down'; title?: string }) {
   return <div className="pr-m" title={title}><span className="pr-ml">{label}</span><span className={`pr-mv num${tone ? ` ${tone}` : ''}`}>{children}</span></div>;
