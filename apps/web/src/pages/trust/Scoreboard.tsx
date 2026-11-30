@@ -53,14 +53,13 @@ export function ScoreboardHeadlines({ data }: { data: ScoreboardResponse | null 
 }
 export function RecordRows({ rows }: { rows: ScoreboardRow[] }) {
   const collapsed = collapsePendingCalls(rows);
-  const ordered = [...collapsed.rows].sort((a, b) => Number(b.kind === 'calls' && b.grade === 'miss') - Number(a.kind === 'calls' && a.grade === 'miss'));
-  return <ol className="scoreboard-records">{ordered.map(row => {
+  return <ol className="scoreboard-records">{collapsed.rows.map(row => {
     // TODO(spec): CA-15 correctionOf may name a verdict or row, with no receipt lookup by revision.
     // Link receipts when their original is loaded; otherwise retain its identity as text.
     const original = rows.find(prior => prior.id === row.detail.correctionOf || prior.detail.revisionId === row.detail.correctionOf);
     const corrections = rows.filter(next => next.detail.correctionOf === row.id || (row.detail.revisionId !== undefined && next.detail.correctionOf === row.detail.revisionId));
     return <li key={row.id} id={rowAnchor(row.id)}><div className="scoreboard-record-head"><time dateTime={row.ts}>{recordTime(row.ts)}</time>{row.coin && <Link to={`/coin/${row.coin}`} title={row.coin}>{shortCoin(row.coin)}</Link>}
-      {row.level && <><b>{row.level === 'clear' ? 'no flags' : row.level}</b><RatingPriceFact move={{downFromPeakPct:typeof row.detail.downFromPeakPct==='number' ? row.detail.downFromPeakPct : undefined,downSinceRatedPct:typeof row.detail.downSinceRatedPct==='number' ? row.detail.downSinceRatedPct : undefined}}/></>}{row.kind === 'calls' && outcomeText(row) && <span>{outcomeText(row)}</span>}{row.kind === 'calls' && <span>Grade: {gradeText(row)}</span>}{row.coin && collapsed.earlier.get(row.coin) ? <span className="muted">+{collapsed.earlier.get(row.coin)} earlier ungraded {collapsed.earlier.get(row.coin) === 1 ? 'call' : 'calls'}</span> : null}</div>
+      {row.level && <><b>{row.level === 'clear' ? 'no flags' : row.level}</b><RatingPriceFact move={{downFromPeakPct:typeof row.detail.downFromPeakPct==='number' ? row.detail.downFromPeakPct : undefined,downSinceRatedPct:typeof row.detail.downSinceRatedPct==='number' ? row.detail.downSinceRatedPct : undefined}}/></>}{row.kind === 'calls' && outcomeText(row) && <span>{outcomeText(row)}</span>}{row.kind === 'calls' && row.level === 'danger' && <span>Grade: {gradeText(row)}</span>}{row.coin && collapsed.earlier.get(row.coin) ? <span className="muted">+{collapsed.earlier.get(row.coin)} earlier ungraded {collapsed.earlier.get(row.coin) === 1 ? 'call' : 'calls'}</span> : null}</div>
       {row.kind === 'honeypots_refused' || row.kind === 'honeypots_missed' ? <SellCheck row={row} /> : typeof row.detail.event === 'string' && <p>{row.detail.event.replaceAll('_', ' ')}</p>}
       {row.detail.counterEffect === 'retracted' && <p>Retracted from the counter: source block changed.</p>}
       <div className="scoreboard-links">{row.receiptId && <Link to={receiptPath(row.receiptId)}>{row.detail.correctionOf ? 'Correction receipt' : 'Original receipt'}</Link>}
@@ -92,11 +91,11 @@ export function CohortRows({ rows }: { rows: ScoreboardRow[] }) {
   })}</div>;
 }
 export default function Scoreboard() {
-  const [kind, setKind] = useState<ScoreboardKind>('calls'), [revision, setRevision] = useState(0), [receiptId, setReceiptId] = useState('');
+  const [kind, setKind] = useState<ScoreboardKind>('honeypots_refused'), [revision, setRevision] = useState(0);
   const misses = useScoreboard('honeypots_missed', revision), selected = useScoreboard(kind, revision);
   const data = kind === 'honeypots_missed' ? misses.data : selected.data;
   const availabilityKey = kind === 'calls' ? 'grades' : kind === 'honeypots_refused' ? 'refused' : kind === 'honeypots_missed' ? 'missed' : kind;
-  return <div className="shell-page trust-page"><div className="page-head"><div><h1>Scoreboard</h1><p>The public record. Misses come first; measurements keep their original receipts and corrections.</p></div><button className="btn" onClick={() => setRevision(n => n + 1)}>Refresh record</button></div>
+  return <div className="shell-page trust-page"><div className="page-head"><div><h1>Scoreboard</h1><p>Traps caught and blocked, missed honeypots, and patterns across launch cohorts.</p></div><button className="btn" onClick={() => setRevision(n => n + 1)}>Refresh record</button></div>
     <GradeOutcomesPanel revision={revision} />
     <ScoreboardHeadlines data={misses.data} />
     <section className="panel"><div className="panel-head"><h2>Misses first</h2></div><div className="panel-body">
@@ -107,11 +106,10 @@ export default function Scoreboard() {
     <section className="panel"><div className="panel-head"><h2>{SCOREBOARD_TABS.find(([value]) => value === kind)![1]}</h2></div><div className="panel-body">
       {kind === 'honeypots_missed' ? <p>Misses and their post-mortems are listed first, above.</p> : selected.error ? <p role="alert">This record is unavailable. Refresh to retry.</p> : !data ? <p role="status">Loading record…</p> : <><p>{availabilityMessage(data.availability[availabilityKey])}</p>
         {(kind === 'honeypots_refused') && <p className="muted">Each refusal lists its sell check: a buy-then-sell round trip in one eth_call, pinned to that block. Its <a href={SELL_CHECK_SOURCE} target="_blank" rel="noopener noreferrer">code is public</a>, so anyone can run it again at the same block.</p>}
-        {kind === 'calls' && data.availability.forecasts.status !== 'observed' && <p className="muted">Forecast grades are not published yet; the calls below are graded on what each coin did in the 24 hours after it.</p>}
+        {kind === 'calls' && data.availability.forecasts.status !== 'observed' && <p className="muted">Each call shows its initial flag and what happened in the next 24 hours. A price drop alone is not a missed honeypot.</p>}
         {!data.rows.length && <p>No accepted records to show.</p>}{kind === 'cohort' ? <CohortRows rows={data.rows} /> : <RecordRows rows={data.rows} />}
         {data.cursor && <button className="btn" disabled={selected.busy} onClick={() => void selected.more()}>Load more records</button>}</>}
     </div></section>
-    <section className="panel"><div className="panel-body"><h2>Verify a receipt</h2><label>Receipt ID <input className="input" value={receiptId} onChange={e => setReceiptId(e.target.value)} spellCheck={false} /></label>{receiptId.trim() && <Link className="btn" to={receiptPath(receiptId.trim())}>Open receipt</Link>}</div></section>
     <p className="note">{DYOR} No flags is not a recommendation.</p>
   </div>;
 }

@@ -105,7 +105,8 @@ function RatingDetail({ card, guard, evidenceOpen = false }: { card?: CoinCardV2
     <details className="panel guard-section guard-technical">
       <summary className="panel-head">{D.technical}</summary><div className="panel-body">
         {!guard && <p className="muted">{GUARD2_UNAVAILABLE_TITLE}</p>}
-        {guard && <><p className="num">{guardSnapshotText(guard, now)}</p><p>{C.receipt} {guard.receipt.status} · <Link to={`/receipt/${guard.receipt.id}`}>{C.verify}</Link> · {C.receiptNote}</p></>}
+        {/* TODO(spec): Guard 2 types list recorded/anchored; tolerate pending snapshots from older producers. */}
+        {guard && <><p className="num">{guardSnapshotText(guard, now)}</p>{String(guard.receipt.status) !== 'pending' && <p>{C.receipt} {guard.receipt.status} · <Link to={`/receipt/${guard.receipt.id}`}>{C.verify}</Link> · {C.receiptNote}</p>}</>}
         {card?.legacy && <p>{guardLegacyText(card.legacy)} · <Link to={`/receipt/${card.legacy.receiptId}`}>{C.originalReceipt}</Link></p>}
         {/* The beta Signal is not shown: the EKO score (CoinScore.tsx) replaces it on screen. */}
         {card && (card.spark8h || card.change24hPct) && <CardDetails title={C.price}>

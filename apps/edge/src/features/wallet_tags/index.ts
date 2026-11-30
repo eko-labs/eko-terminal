@@ -1,0 +1,44 @@
+import { isAddress } from 'viem';
+import type { Feature, FeatureContext } from '../index.js';
+import type { CoinState } from '../../tracker.js';
+import { markersBetween, walletTags, type FundingLookup, type WalletTags } from './tags.js';
+
+/**
+ * Wallet tags on the chart (flag `wallet_tags`): GET /v2/coins/:address/tags. Factual tags only (deployer, launch
+ * snipers, bundles, top holders, fresh wallets), computed from what the checks already keep: no RPC per request.
+ * The /v1 markers route (agent / crew / human labels) is unchanged.
+ */
+/** Markers per reply: the chart draws fewer still per view (the web side caps them). */
+export const MAX_MARKERS = 1500;
+
+/** One computation per coin until it trades or transfers, the price moves or a minute passes. */
+const memo = new WeakMap<CoinState, { key: string; value: WalletTags }>();
+
+export function register({ app, edge, store }: Pick<FeatureContext, 'app' | 'edge' | 'store'>) {
+  const funding: FundingLookup | undefined = store ? (w) => {
+    const f = store.funder(w);
+    return f ? { funder: f.funder, fundedTs: f.fundedTs, hub: f.funder ? store.isHub(f.funder) : false } : undefined;
+  } : undefined;
+  const tagsOf = (coin: CoinState): WalletTags => {
+    const ctx = edge.ctx(), key = `${coin.trades.length}:${coin.flows.length}:${ctx.hypeUsd}:${Math.floor(ctx.nowSec / 60)}`;
+    const hit = memo.get(coin);
+    if (hit?.key === key) return hit.value;
+    const value = walletTags(coin, { excluded: edge.chain.excluded(coin), sniperBlocks: edge.chain.profile.sniperBlocks,
+      bundle: edge.chain.profile.playbooks.bundle_dump, nativeUsd: ctx.hypeUsd, ...(funding ? { funding } : {}) });
+    memo.set(coin, { key, value });
+    return value;
+  };
+
+  app.get<{ Params: { address: string }; Querystring: { from?: string; to?: string } }>('/v2/coins/:address/tags', async (req, reply) => {
+    const { address } = req.params;
+    if (!isAddress(address, { strict: false })) return reply.code(400).send({ error: 'bad_request', message: 'Not an address.' });
+    const coin = edge.tracker.coin(address);
+    if (!coin) return reply.code(404).send({ error: 'not_found', message: `EKO follows ${edge.chain.profile.text.launches} from the last 24 hours on ${edge.chain.profile.name}; this coin is not one of them yet.` });
+    const ctx = edge.ctx(), from = Number(req.query.from ?? 0), to = Number(req.query.to ?? ctx.nowSec);
+    const t = tagsOf(coin);
+    return { version: 2, coin: coin.token, asOfBlock: ctx.head, wallets: t.wallets,
+      ...markersBetween(t.markers, Number.isFinite(from) ? from : 0, Number.isFinite(to) ? to : ctx.nowSec, MAX_MARKERS), unavailable: t.unavailable };
+  });
+}
+
+export default { register } satisfies Feature;

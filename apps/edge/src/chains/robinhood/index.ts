@@ -487,7 +487,7 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
           : coin.launchpad !== 'pons' && coin.key && coin.supply > 0n ? { backing: poolBacking(coin, nowSec) } : {}),
       };
     },
-    trade: robinhoodVenue(trade),
+    trade: robinhoodVenue({ ...trade, pangeaHook: addrs.pangeaHook, longHook: addrs.longHook }),
     historian: {
       launches: { address: addrs.factory, topic0: TOKEN_LAUNCHED_TOPIC },
       swaps: { address: addrs.poolManager, topic0: SWAP_TOPIC },

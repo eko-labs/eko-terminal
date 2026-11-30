@@ -1,0 +1,46 @@
+/* Dev sells (dev_sell_alerts). Type roles from styles/tokens.css only; readable at 360px. */
+.ds-page{max-width:1100px}
+.ds-page .page-head p{max-width:68ch;color:var(--ink2)}
+.ds-guest{margin:0 0 20px}
+.ds-sources{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin:0 0 24px;padding:0;border:0}
+.ds-sources legend{float:left;margin-right:8px;font:var(--type-label);letter-spacing:var(--type-label-ls);color:var(--faint)}
+.ds-check{display:inline-flex;align-items:center;gap:8px;font:var(--type-body);color:var(--ink2);min-height:32px}
+.ds-check input{width:18px;height:18px;margin:0}
+.ds-error{margin:0 0 16px;font:var(--type-body);color:var(--danger)}
+.ds-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:24px;align-items:start}
+.ds-panel{min-width:0}
+.ds-panel h2{font:var(--type-section);letter-spacing:var(--type-section-ls);color:var(--ink);margin:0 0 8px}
+.ds-panel .empty{font:var(--type-body);color:var(--muted);margin:12px 0}
+.ds-meta{font:var(--type-meta);color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+.ds-rules{margin:0;padding-left:18px;display:grid;gap:8px;font:var(--type-body);color:var(--ink2)}
+.ds-alerts,.ds-rows{list-style:none;margin:0;padding:0}
+.ds-alert{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rule)}
+.ds-alert-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+.ds-alert-head time{font:var(--type-meta);color:var(--muted)}
+.ds-sym{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.ds-title{grid-column:1;margin:0;font:var(--type-panel);letter-spacing:var(--type-panel-ls);color:var(--ink);overflow-wrap:anywhere}
+.ds-body{grid-column:1;margin:0;font:var(--type-body);color:var(--ink2)}
+.ds-open{grid-column:2;grid-row:1/span 3;white-space:nowrap}
+.ds-level{font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;padding:2px 6px;border-radius:var(--r-xs)}
+.ds-level.danger{color:var(--danger);background:var(--danger-bg)}
+.ds-level.monitor{color:var(--monitor);background:var(--monitor-bg)}
+
+/* The coin page's list, under the chart. */
+.ds-coin{flex-basis:100%;margin:8px 0 0;border-top:1px solid var(--rule);padding-top:8px}
+.ds-coin summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;cursor:pointer;min-height:32px}
+.ds-coin-title{font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--ink)}
+.ds-coin-sum{font:var(--type-meta);color:var(--muted)}
+.ds-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:6px 0;border-bottom:1px solid var(--rule);font:var(--type-meta);color:var(--ink2)}
+.ds-row b{font-weight:600;color:var(--ink)}
+.ds-role{font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;min-width:7ch;color:var(--ink)}
+.ds-role.dev,.ds-role.linked{color:var(--warn)}
+.ds-wallet{font-family:var(--mono);color:var(--muted)}
+.ds-size{font-family:var(--mono);color:var(--ink)}
+.ds-row time{color:var(--muted);margin-left:auto}
+.ds-note{margin:8px 0 0;font:var(--type-meta);color:var(--muted)}
+@media(max-width:899px){.ds-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+ .ds-alert{grid-template-columns:minmax(0,1fr)}
+ .ds-open{grid-column:1;grid-row:auto;justify-self:start;min-height:40px;display:inline-flex;align-items:center}
+ .ds-row time{margin-left:0}
+}

@@ -16,6 +16,7 @@ import type { ChainProfile } from './chains/types.js';
  */
 /** hypeUsd is the chain's native coin in USD (HYPE on Elysium, ETH on Robinhood Chain), and every *Hype amount is in it. */
 export interface ViewContext { nowSec: number; head: number; hypeUsd: number | null;
+  imageOf?: (address: string) => string | undefined;
   /** Base of the graduation line for launchpads without one (Tracker.openMcapHype). */
   openMcapHype?: number;
   /** The native coin's symbol (default HYPE). */
@@ -105,6 +106,7 @@ export function coinSummary(c: CoinState, a: Assessment | undefined, ctx: ViewCo
 }
 
 function baseSummary(c: CoinState, a: Assessment | undefined, ctx: ViewContext): CoinSummary {
+  const imageUrl = ctx.imageOf?.(c.token);
   const top = a ? findingsFirst(a.verdict.playbooks)[0]?.id : undefined;
   const unavailable: NonNullable<CoinSummary['unavailable']> = [...NOT_YET];
   // No HYPE price, or a coin quoted in a token the chain does not convert (its trades are not counted: tracker.ts).
@@ -112,6 +114,7 @@ function baseSummary(c: CoinState, a: Assessment | undefined, ctx: ViewContext):
   if (exitCost(a) === null) unavailable.push('exitCost');
   return {
     address: c.token, name: toUntrusted(a?.name ?? c.name ?? '', UNTRUSTED_LIMITS.name), symbol: toUntrusted(a?.symbol ?? c.symbol ?? '', UNTRUSTED_LIMITS.symbol),
+    ...(imageUrl ? { imageUrl } : {}),
     launchpad: c.launchpad, ...quoteSymbol(c), stage: c.graduated ? 'graduated' : 'curve', ...(/^0x0{64}$/i.test(c.poolId) ? {} : { pool: { dex: 'uniswap_v4' as const, id: c.poolId } }),
     ...graduationPct(c, ctx), ...curvePct(c, ctx), priceUsd: usd(priceHype(c) * unitScale(c), ctx), ...(ctx.hypeUsd && priceHype(c) ? {} : { priceUnavailable: true }),
     change1hPct: changePct(c.trades, ctx.nowSec - 3600), liquidityUsd: usd(c.curve && !c.graduated ? Math.max(0, c.netHype) : poolNative(c, a), ctx),
@@ -202,9 +205,10 @@ export function coinCard(c: CoinState, a: Assessment | undefined, ctx: ViewConte
   const block = a?.block ?? ctx.head;
   const meta = (missing: string[], extra: object = {}) => ({ confidence: 0, asOfBlock: block, unavailable: true, missing, ...extra });
   // The same score as the coin's Radar row (coinSummary), so the coin page never disagrees with its row.
-  const score = coinSummary(c, a, ctx).ekoScore;
+  const summary = coinSummary(c, a, ctx), score = summary.ekoScore;
   return {
     identity: { address: c.token, name: toUntrusted(a?.name ?? c.name ?? '', UNTRUSTED_LIMITS.name), symbol: toUntrusted(a?.symbol ?? c.symbol ?? '', UNTRUSTED_LIMITS.symbol),
+      ...(summary.imageUrl ? { imageUrl: summary.imageUrl } : {}),
       deployer: c.creator, createdAt: new Date(c.ts * 1000).toISOString(), launchpad: c.launchpad, stage: c.graduated ? 'graduated' : 'curve',
       // A bonding-curve coin's way to graduation, in %, as the coin page's Venue row shows it ("curve 42.1%").
       ...(c.curve && !c.graduated ? (bps => bps === null ? {} : { curvePct: bps / 100 })(progressBps(c, ctx)) : {}),

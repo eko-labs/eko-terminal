@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decodeEventLog, parseAbi, type Address, type Hex } from 'viem';
-import { v4PoolId } from '@eko/chain';
+import { decodeEventLog, decodeFunctionData, getAddress, parseAbi, zeroAddress, type Address, type Hex } from 'viem';
+import { v4PoolId, type V4PoolKey } from '@eko/chain';
+import { robinhoodChain } from '../src/chains/robinhood/index.js';
+import { LONGXYZ, PANGEA } from '../src/chains/robinhood/profile.js';
+import { universalRouterAbi } from '../src/chains/robinhood/trade.js';
+import type { CoinState } from '../src/tracker.js';
+import type { Assessment } from '../src/assess.js';
 import { buildRobinhoodSwap, loadRobinhoodTradeAddresses, ponsBuyOut, ponsSellOut, robinhoodApprovals, robinhoodFill, type PonsCurveState, type RobinhoodRoute } from '../src/chains/robinhood/trade.js';
 
 /**
@@ -79,5 +84,84 @@ describe('fork trade evidence', () => {
 
   it('refuses the fill for any other wallet', () => {
     for (const c of cases) expect(robinhoodFill(c.receipt, c.route, c.side, '0x00000000000000000000000000000000000AB0bA')).toBeNull();
+  });
+});
+
+/** Synthetic venue cases: the fork fixtures above cover Pons only. */
+const lowToken = getAddress('0x00000000000000000000000000000000000c0115');
+const highToken = getAddress('0x1000000000000000000000000000000000000001');
+const sampleWallet = getAddress('0x00000000000000000000000000000000000ab0ba');
+function poolCoin(key: V4PoolKey, token = key.currency1): CoinState {
+  return { token, key, poolId: v4PoolId(key), quote: key.currency0.toLowerCase() === token.toLowerCase() ? key.currency1 : key.currency0,
+    launchpad: 'longxyz', creator: sampleWallet, launcher: LONGXYZ.airlock, manager: a.poolManager, graduated: false,
+    flipped: key.currency0.toLowerCase() === token.toLowerCase(), supplyFromMints: true, supply: 10n ** 27n, configId: 0n,
+    firstBuyIn: 0n, firstBuyOut: 0n, feeRecipient: zeroAddress, feeLocked: false, block: 1, ts: 1,
+    tx: `0x${'01'.repeat(32)}`, trades: [], netHype: 0, sqrtPriceX96: 2n ** 96n, name: 'Sample Coin', symbol: 'SAMPLE', flows: [] };
+}
+const nativeKey = (hooks: Address): V4PoolKey => ({ currency0: zeroAddress, currency1: lowToken, fee: 0, tickSpacing: 60, hooks });
+const acceptedPools = [
+  { label: 'Pangea native ETH', coin: { ...poolCoin(nativeKey(PANGEA.hook)), launchpad: 'pangea' as const } },
+  { label: 'Pons native ETH', coin: { ...poolCoin(nativeKey(a.ponsHook)), launchpad: 'pons' as const } },
+  { label: 'hookless native ETH', coin: poolCoin(nativeKey(zeroAddress)) },
+  { label: 'long.xyz native ETH', coin: poolCoin(nativeKey(LONGXYZ.hook)) },
+  { label: 'long.xyz WETH < token', coin: poolCoin({ currency0: a.weth, currency1: highToken, fee: 0x800000, tickSpacing: 8, hooks: LONGXYZ.hook }) },
+  { label: 'long.xyz token < WETH', coin: poolCoin({ currency0: lowToken, currency1: a.weth, fee: 0x800000, tickSpacing: 200, hooks: LONGXYZ.hook }, lowToken) },
+];
+
+describe('Robinhood venue hook and quote support', () => {
+  const venue = robinhoodChain().trade;
+  it.each(acceptedPools)('prechecks and routes $label with case-insensitive addresses', ({ coin }) => {
+    expect(() => venue.precheck!(coin)).not.toThrow();
+    expect(venue.route(coin, undefined)).toEqual({ kind: 'v4', key: coin.key, token: coin.token });
+    const lower = { ...coin, token: coin.token.toLowerCase() as Address, key: { ...coin.key!,
+      currency0: coin.key!.currency0.toLowerCase() as Address, currency1: coin.key!.currency1.toLowerCase() as Address, hooks: coin.key!.hooks.toLowerCase() as Address } };
+    expect(() => venue.precheck!(lower)).not.toThrow();
+    expect(venue.route(lower, undefined)).toEqual({ kind: 'v4', key: lower.key, token: lower.token });
+    const checked = { key: coin.key } as Assessment;
+    expect(venue.route({ ...coin, key: null }, checked)).toEqual({ kind: 'v4', key: coin.key, token: coin.token });
+  });
+
+  it.each(acceptedPools)('wires wallet output and exact approvals for $label', ({ coin }) => {
+    const route = venue.route(coin, undefined), amountIn = 1000n, minOut = 900n, deadline = 1_800_000_000n;
+    for (const side of ['buy', 'sell'] as const) {
+      const tx = venue.build(route, side, amountIn, minOut, deadline, sampleWallet);
+      expect(tx).toEqual(buildRobinhoodSwap(route, side, amountIn, minOut, sampleWallet, deadline, a));
+      const { args: [commands] } = decodeFunctionData({ abi: universalRouterAbi, data: tx.data });
+      const wrapped = coin.quote !== zeroAddress;
+      expect(commands).toBe(side === 'buy' ? wrapped ? '0x0b10' : '0x10' : wrapped ? '0x100c' : '0x100b0c');
+      expect(venue.approvals(route, side, amountIn, 2500)).toEqual(robinhoodApprovals(route, side, amountIn, a, 1000));
+    }
+  });
+
+  it('refuses an unknown hook with HTTP 409 not_traded, including a key learned by the check', () => {
+    const coin = poolCoin(nativeKey(highToken));
+    const refusal = { code: 'not_traded', status: 409, message: expect.stringContaining('hook EKO does not trade through') };
+    expect(() => venue.precheck!(coin)).toThrowError(expect.objectContaining(refusal));
+    expect(() => venue.route({ ...coin, key: null }, { key: coin.key } as Assessment)).toThrowError(expect.objectContaining(refusal));
+  });
+
+  it.each(['MSTR', 'NVDA', 'USDG', undefined])('refuses a non-ETH/WETH quote (%s), naming its symbol when known', symbol => {
+    const stock = getAddress('0x2000000000000000000000000000000000000001');
+    const coin = poolCoin({ currency0: lowToken, currency1: stock, fee: 0x800000, tickSpacing: 8, hooks: LONGXYZ.hook }, lowToken);
+    if (symbol) coin.quoteConverted = { kind: symbol === 'USDG' ? 'USDG' : 'stock_token', symbol, decimals: 18 };
+    const refusal = { code: 'not_traded', status: 409,
+      message: `EKO checks this coin, but its pool trades against ${symbol || 'another token'} rather than ETH/WETH.` };
+    expect(() => venue.precheck!(coin)).toThrowError(expect.objectContaining(refusal));
+    expect(() => venue.precheck!({ ...coin, key: null })).toThrowError(expect.objectContaining(refusal));
+    expect(() => venue.route(coin, undefined)).toThrowError(expect.objectContaining(refusal));
+  });
+
+  it('uses the actual pool currencies even when quote metadata is stale', () => {
+    const stock = getAddress('0x2000000000000000000000000000000000000001');
+    const coin = poolCoin({ currency0: lowToken, currency1: stock, fee: 0x800000, tickSpacing: 8, hooks: LONGXYZ.hook }, lowToken);
+    expect(() => venue.precheck!({ ...coin, quote: a.weth, quoteConverted: { kind: 'ETH', symbol: 'WETH', decimals: 18 } }))
+      .toThrowError(expect.objectContaining({ code: 'not_traded', status: 409, message: expect.stringContaining('another token rather than ETH/WETH') }));
+  });
+
+  it('refuses a pool for another coin or an unsorted key', () => {
+    const coin = acceptedPools[4]!.coin;
+    expect(() => venue.route({ ...coin, token: sampleWallet }, undefined)).toThrowError(expect.objectContaining({ code: 'not_traded', status: 409 }));
+    expect(() => venue.route({ ...coin, key: { ...coin.key!, currency0: coin.key!.currency1, currency1: coin.key!.currency0 } }, undefined))
+      .toThrowError(expect.objectContaining({ code: 'not_traded', status: 409 }));
   });
 });

@@ -167,6 +167,8 @@ export const CoinCardSchema = z.object({
     address: AddressSchema,
     name: UntrustedSchema,
     symbol: UntrustedSchema,
+    // TODO(spec): additive token artwork from DexScreener; absent until available.
+    imageUrl: z.string().url().optional(),
     /**
      * The coin's launch wallet: a Pons launch's deployer, or for a coin that launched in a Uniswap pool the sender of
      * its first mint. Equal to `address` when that sender was a relayer, a bundler or a bot: no wallet is identified as

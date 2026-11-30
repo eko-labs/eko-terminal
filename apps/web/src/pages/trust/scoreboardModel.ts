@@ -1,7 +1,7 @@
 import type { ScoreboardResponse, ScoreboardRow } from '@eko/shared';
 // The API still serves a `milestones` record kind; milestone buys were dropped (owner decision 2026-10-05), so it has no tab.
 export const SCOREBOARD_TABS = [
-  ['calls', 'Calls'], ['honeypots_refused', 'Refused'], ['honeypots_missed', 'Missed'], ['cohort', 'Weekly cohort'],
+  ['honeypots_refused', 'Traps caught & blocked'], ['calls', 'Calls'], ['honeypots_missed', 'Missed'], ['cohort', 'Weekly cohort'],
 ] as const;
 export function availabilityMessage(value: ScoreboardResponse['availability']['cohort']) {
   if (value.status === 'observed') return `Measured through ${value.through}`;
@@ -42,7 +42,7 @@ export function collapsePendingCalls(rows: readonly ScoreboardRow[]) {
 }
 
 
-/** What became of a called coin in the 24 hours after the call, in words: why a call graded hit or miss. */
+/** What became of a called coin in the 24 hours after the call, in factual words, independent of its grade. */
 export function outcomeText(row: ScoreboardRow): string | null {
   const sold = row.detail.insidersSoldPct;
   switch (row.detail.outcome) {

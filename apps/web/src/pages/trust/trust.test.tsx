@@ -7,7 +7,7 @@ import { ApiError, fetchParsed } from '../../lib/api';
 import current from '../../../../../packages/shared/test/fixtures/receipts/guard-v2.json';
 import Scoreboard, { CohortRows, RecordRows, ScoreboardHeadlines } from './Scoreboard';
 import Receipt, { lookupReceipt, ReceiptContents } from './Receipt';
-import { collapsePendingCalls, counterText, NOT_CHECKED, recordTime, RECORD_NOT_STARTED, safePostMortem, shortCoin } from './scoreboardModel';
+import { collapsePendingCalls, counterText, NOT_CHECKED, recordTime, RECORD_NOT_STARTED, safePostMortem, SCOREBOARD_TABS, shortCoin } from './scoreboardModel';
 vi.mock('../../lib/api', async original => ({ ...await original<typeof import('../../lib/api')>(), fetchParsed: vi.fn() }));
 const data = ScoreboardResponseSchema.parse({ rows: [], cursor: null, snapshot: '1', counters: { refused: null, missed: null, since: null }, availability: {
   refused: { status: 'unavailable', reason: 'monitoring_missing' }, missed: { status: 'unavailable', reason: 'coverage_gap' },
@@ -29,6 +29,11 @@ describe('Scoreboard and receipt UI', () => {
     const html = renderToStaticMarkup(<Scoreboard />);
     expect(html.indexOf('Misses first')).toBeLessThan(html.indexOf('Scoreboard records'));
     expect(html).not.toContain('sample-receipt');
+    expect(SCOREBOARD_TABS[0]).toEqual(['honeypots_refused', 'Traps caught & blocked']);
+    expect(html).toContain('aria-pressed="true">Traps caught &amp; blocked</button>');
+    expect(html).toContain('aria-pressed="false">Calls</button>');
+    expect(html).not.toContain('Verify a receipt'); expect(html).not.toContain('Receipt ID');
+    expect(html).toContain('Traps caught and blocked, missed honeypots, and patterns across launch cohorts.');
     expect(html).not.toMatch(/milestone/i); // milestone buys were dropped; the record kind has no tab
   });
   it('keeps equal headline classes and unknown counters separate from observed zero', () => {
@@ -67,9 +72,18 @@ describe('Scoreboard and receipt UI', () => {
     expect(collapsed.rows.map(row => row.id)).toEqual(['c1']); expect(collapsed.earlier.get(coin)).toBe(2);
     expect(renderToStaticMarkup(<RecordRows rows={rows} />)).toContain('+2 earlier ungraded calls');
   });
-  it('puts wrong graded calls before other call records', () => {
+  it('preserves call record order regardless of grade', () => {
     const html = renderToStaticMarkup(<RecordRows rows={[{ kind: 'calls', id: 'hit', ts: '2026-10-02', grade: 'hit', detail: {} }, { kind: 'calls', id: 'miss', ts: '2026-10-01', grade: 'miss', detail: {} }]} />);
-    expect(html.indexOf('id="record-miss"')).toBeLessThan(html.indexOf('id="record-hit"'));
+    expect(html.indexOf('id="record-hit"')).toBeLessThan(html.indexOf('id="record-miss"'));
+  });
+  it('shows initial flags and factual outcomes, with grades only for Danger calls', () => {
+    for (const level of ['clear', 'monitor', 'danger'] as const) {
+      const html = renderToStaticMarkup(<RecordRows rows={[{ kind: 'calls', id: 'call', ts: '2026-10-02', level, grade: 'miss', detail: { outcome: 'dumped', insidersSoldPct: 40 } }]} />);
+      expect(html).toContain(`<b>${level === 'clear' ? 'no flags' : level}</b>`);
+      expect(html).toContain('Insiders sold 40% of their coins in the first hour');
+      if (level === 'danger') expect(html).toContain('Grade: miss');
+      else expect(html).not.toContain('Grade:');
+    }
   });
   it('keeps actual measured cohort horizons, denominators and immature/unavailable values', () => {
     const rows: ScoreboardRow[] = [{ id: 'week-clear', kind: 'cohort', ts: '2026-10-02', detail: { week: '2026-09-21', group: 'clear', eligible: 8, evaluated: 2, immature: 3, censored: 1, ungraded: 2, rugRateStatus: 'unavailable', medianStatus: 'unavailable', rugDenominator: 0, medianDenominator: 0, horizonSec: 86400 } }];
@@ -131,6 +145,7 @@ describe('Scoreboard and receipt UI', () => {
     const html = renderToStaticMarkup(<RecordRows rows={rows} />);
     expect(html).toContain('the sell returned under 5% of the buy (99.1% lost)'); expect(html).toContain('Uniswap v4 pool 0xefefef…efef');
     expect(html.match(/Revert data/g)).toHaveLength(1);
+    expect(html).not.toContain('Grade:'); expect(html).toContain('<b>no flags</b>');
     expect(html).toContain('Insiders sold 72% of their coins in the first hour');
     expect(html).toContain('No rug, honeypot or insider dump in 24 hours');
     expect(html).toContain('/block/125884979'); expect(html).toContain('125,884,979');

@@ -1,0 +1,42 @@
+/* Linked devs (flag linked_devs): the coin page's panel under the chart, and the full view. Layout and colour only. */
+.ld-panel{margin-top:12px;padding:10px 0 4px;border-top:1px solid var(--rule2)}
+.ld-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.ld-head h3{margin:0}
+.ld-head .addr{color:var(--ink2)}
+.ld-full{margin-left:auto}
+.ld-top{margin:6px 0 4px;color:var(--ink);font-variant-numeric:tabular-nums}
+.ld-rows{list-style:none;margin:0;padding:0}
+.ld-row{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:4px 16px;align-items:center;padding:6px 0;border-top:1px solid var(--rule)}
+.ld-row:first-child{border-top:0}
+.ld-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}
+.ld-ties{display:inline-flex;flex-wrap:wrap;gap:2px 8px}
+.ld-coins{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
+.ld-coin{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ld-sym{color:var(--ink);font-weight:500;max-width:12ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ld-chip{display:inline-block;padding:0 6px;border:1px solid var(--rule3);border-radius:999px;color:var(--muted);font:600 10px/16px var(--sans);white-space:nowrap}
+.ld-chip.done{color:var(--ink2)}
+.ld-chip.bad{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 55%,transparent);background:var(--danger-bg)}
+.ld-note{margin:6px 0 0;max-width:80ch}
+
+.ld-page{max-width:1080px}
+.ld-page .ld-addr{font-family:var(--mono)}
+.ld-page .ld-funding{margin-top:6px}
+.ld-dev .panel-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px}
+.ld-launches{list-style:none;margin:0;padding:0}
+.ld-launch{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.6fr) minmax(0,.8fr);gap:8px 20px;align-items:center;padding:10px 0;border-top:1px solid var(--rule)}
+.ld-launch:first-child{border-top:0}
+.ld-coin-col{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ld-coin-col .ld-sym{max-width:none}
+.ld-verdicts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.ld-ended{text-align:right}
+.ld-foot{max-width:72ch;margin-top:12px}
+.ld-foot summary{cursor:pointer}
+.ld-defs{margin:10px 0 0;display:grid;gap:8px}
+.ld-defs dt{color:var(--ink)}.ld-defs dd{margin:0}
+
+@media (max-width:720px){
+  .ld-row{grid-template-columns:minmax(0,1fr)}
+  .ld-launch{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"coin ended" "verdicts verdicts"}
+  .ld-coin-col{grid-area:coin}.ld-ended{grid-area:ended}.ld-verdicts{grid-area:verdicts}
+  .ld-full{margin-left:0}
+}

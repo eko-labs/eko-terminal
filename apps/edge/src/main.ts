@@ -5,6 +5,7 @@ import { buildServer } from './server.js';
 import { loadBuild } from './build.js';
 import { relayClient } from './relay.js';
 import { Edge } from './service.js';
+import { TokenImageCache } from './token-images.js';
 import { BACKFILL_SEC, Tracker, type Rpc } from './tracker.js';
 import { registerRealtime } from './ws.js';
 import { memoryUsageStore } from './usage.js';
@@ -104,7 +105,9 @@ if (snapshot) tracker.seed(seeded);
 // The native coin in USD (HYPE or ETH) from the profile's price source.
 // The native coin in USD: HYPE from Hyperliquid on Elysium; ETH from Hyperliquid, checked against the WETH/USDG pool, on Robinhood Chain.
 const hype = chain.price(rpc);
+const tokenImages = new TokenImageCache(profile.id);
 const edge = new Edge(tracker, rpc, chain, hype, { log, concurrency: Number(env.ASSESS_CONCURRENCY ?? 2),
+  imageOf: address => tokenImages.get(address),
   ...(store && historian ? { memory: { store, historian, ...(funders ? { funders } : {}) } } : {}) });
 // The coins' cached checks, kept beside the coin snapshot and put back before the server serves (probe-snapshot.ts): a coin
 // shows its last verdict and score as soon as the tracker has it again, and only checks older than the usual ten minutes
@@ -151,6 +154,7 @@ async function loop() {
 
 const shutdown = async (signal: string) => {
   if (stopping) return; stopping = true; log('shutdown', { signal });
+  tokenImages.stop();
   // Only once the saved coins are back in memory: a save before that would drop what the file still holds.
   if (snapshot && tracker.cursor > 0n) { try { log('snapshot_saved', { coins: snapshot.saveSync() }); } catch (error) { log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }); } }
   // The checks are all in memory from the start (restored before serving), so they are saved whatever the replay's state.
@@ -163,6 +167,10 @@ process.once('SIGTERM', () => void shutdown('SIGTERM'));
 await hype.get();
 await app.listen({ port: Number(env.PORT ?? 8080), host: env.HOST ?? '0.0.0.0' });
 log('listening', { port: Number(env.PORT ?? 8080), hypeUsd: hype.latest });
+// TODO(spec): poll artwork once a minute for the 300 most recently active coins (ten batches at most).
+tokenImages.start(() => [...tracker.coins.values()]
+  .map(c => ({ address: c.token, at: Math.max(c.ts, c.graduatedTs ?? 0, c.trades.at(-1)?.ts ?? 0) }))
+  .sort((a, b) => b.at - a.at).slice(0, 300).map(c => c.address));
 // Serve /health while the hour of history replays; the radar fills as it lands.
 // Checks start once the saved coins are back (the cursor is set just before they are restored), not after the replay:
 // a check reads the chain at the head the start read, and the replay only adds trades, so a coin that trades in the

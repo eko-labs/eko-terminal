@@ -1,0 +1,15 @@
+.verify-math { margin-top: 12px; border-top: 1px solid var(--rule); color: var(--ink2); font-size: 12px; min-width: 0; }
+.verify-math > summary { padding: 12px 0; min-height: 44px; cursor: pointer; color: var(--muted); }
+.verify-math > summary:hover, .verify-math[open] > summary { color: var(--ink); }
+.verify-math > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.verify-math-body { padding-bottom: 12px; overflow-wrap: anywhere; }
+.verify-math dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; margin: 0; }
+.verify-math dt { color: var(--muted); }
+.verify-math dd { margin: 0; min-width: 0; font-family: var(--mono); }
+.verify-math a { text-decoration: underline; text-underline-offset: 3px; }
+.verify-math .btn { min-height: 44px; }
+.verify-math-status { display: block; margin-top: 8px; color: var(--muted); }
+@media (max-width: 480px) {
+  .verify-math dl { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .verify-math dd { margin-bottom: 8px; }
+}

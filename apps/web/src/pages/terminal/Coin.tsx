@@ -1,3 +1,4 @@
+import { CoinAvatar } from '../../components/CoinAvatar';
 import { knownCoinIdentity } from '../../lib/coinIdentity';
 import { BlueChipBadge, BlueChipDetails } from '../../components/BlueChip';
 import { useOnboarding } from '../../store/onboarding';
@@ -95,7 +96,7 @@ function CoinPage({address}:{address:string}){
  <header className="coin-head">
   <div className="coin-title-row">
    <div className="coin-id">
-    <h1 title={`$${identity?inertText(identity.symbol.text):address}`}>{identity?<Decode text={`$${inertText(identity.symbol.text)}`}><span>$<UntrustedText value={identity.symbol}/></span></Decode>:'Coin'}</h1>
+    <h1 title={`$${identity?inertText(identity.symbol.text):address}`}><CoinAvatar symbol={identity?.symbol.text ?? ""} imageUrl={card?.identity.imageUrl ?? row?.imageUrl} size={32} /><span className="coin-title-symbol">{identity?<Decode text={`$${inertText(identity.symbol.text)}`}><span>$<UntrustedText value={identity.symbol}/></span></Decode>:'Coin'}</span></h1>
     {identity&&<span className="coin-name"><UntrustedText value={identity.name}/></span>}
    </div>
    <div className="coin-actions"><WatchButton kind="coin" target={address}/>{config?.flags.deep_research&&<button className="btn" onClick={()=>void api('/research',{body:{target:address}}).then(()=>toast({kind:'info',title:'Deep Research started'})).catch(()=>toast({kind:'error',title:'Could not start Deep Research.'}))}><IconLab/>Deep Research</button>}<button className="btn" onClick={()=>void navigator.clipboard?.writeText(location.href).then(()=>toast({kind:'ok',title:'Share link copied'})).catch(()=>toast({kind:'error',title:'Could not copy the share link.'}))}><IconOut/>Share</button></div>

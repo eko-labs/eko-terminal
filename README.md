@@ -11,15 +11,14 @@
   <img alt="Node 22.12 or newer" src="https://img.shields.io/badge/node-%E2%89%A522.12-6F8499?style=flat-square&logo=node.js&logoColor=white">
 </p>
 
-**EKO** watches every new token on its chain and tells you, before you buy, whether you could sell it again. Each
-launch gets a buy-then-sell simulation against its real bonding curve or pool, a read of who holds it and what its
-deployer can still change, and a verdict (**Clear**, **Monitor** or **Danger**) with a receipt of what was checked, at
-which block.
+**Stop buying coins you can't sell.** EKO tests whether a new token actually lets you exit, flags hidden taxes and
+insider concentration before you trade, blocks buys on honeypots, and stamps every warning to a real block so anyone
+can verify the math.
 
 Live at [ekoterminal.com](https://ekoterminal.com) on Robinhood Chain (4663), native ETH. It scans Pons, Pangea and
-long.xyz launches on their bonding curves and Uniswap v4 pools (trading routes supported native-ETH Pons curves and
-Pons-linked v4 pools). The same code can also run for Elysium (99901, native HYPE, Montra and the other Elysium
-launchpads); that deployment is paused.
+long.xyz launches on their bonding curves and Uniswap v4 pools (trading routes native-ETH Pons curves, Pons/Pangea v4
+pools, and WETH-quoted long.xyz v4 pools). The same code can also run for Elysium (99901, native HYPE, Montra and the
+other Elysium launchpads); that deployment is paused.
 
 > Not financial advice. A verdict describes buyer risk at one block; it is not a recommendation to buy.
 
@@ -32,7 +31,7 @@ launchpads); that deployment is paused.
 | **Coin pages** | Chart and trades, the sell check, top holders and bundles, the deployer's powers and past launches. |
 | **Scan** | Paste any token address for a check. |
 | **Trading** | Connect a wallet and buy or sell from the coin page, with the check run again before each trade. |
-| **Scoreboard** | Every call EKO has made, and what happened to the coin after. |
+| **Scoreboard** | Traps caught and blocked, missed honeypots, and patterns across launch cohorts. |
 
 ## How it works
 
@@ -46,9 +45,7 @@ memory, runs the checks and serves the web app ([`apps/web`](apps/web)). The sam
 | [`apps/web`](apps/web) | The terminal (React, Vite) |
 | [`packages/chain`](packages/chain) | Both chains' contracts, launchpad decoders, the sell-check simulation, the metered RPC client |
 | [`packages/playbooks`](packages/playbooks) | The rules behind each verdict |
-| [`packages/receipts-verifier`](packages/receipts-verifier) | Checks a verdict's receipt independently |
 | [`packages/shared`](packages/shared) | API contracts and feature flags |
-| [`contracts`](contracts) | Solidity: the receipts registry (not yet deployed) |
 | [`docs`](docs) | Architecture, design and security notes |
 
 Other apps (`apps/server`, `apps/indexer`, `apps/engines` and the rest) are the earlier, larger deployment and are not

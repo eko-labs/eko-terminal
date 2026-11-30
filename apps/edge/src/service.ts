@@ -18,6 +18,7 @@ export interface EdgeOptions {
   /** Checks in flight at once (each is two eth_calls). */
   concurrency?: number;
   now?: () => number;
+  imageOf?: (address: string) => string | undefined;
   log?: (event: string, fields: Record<string, unknown>) => void;
   /** EKO's memory: launches, verdicts, outcomes and funders. Without it the edge is stateless (no deployer history). */
   memory?: { store: HistoryStore; historian: Historian; funders?: FunderTracer };
@@ -73,7 +74,7 @@ export class Edge {
     const t = this.today();
     if (saved.day === t.day) { t.assessed += saved.assessed; t.honeypotsRefused += saved.honeypotsRefused; }
   }
-  private readonly opts: Required<Omit<EdgeOptions, 'log' | 'memory'>> & Pick<EdgeOptions, 'log' | 'memory'>;
+  private readonly opts: Required<Omit<EdgeOptions, 'log' | 'memory' | 'imageOf'>> & Pick<EdgeOptions, 'log' | 'memory' | 'imageOf'>;
   /** Per live coin, how many of MEASURE_AT have been recorded. */
   private readonly measured = new Map<string, number>();
 
@@ -81,11 +82,11 @@ export class Edge {
   readonly chain: ChainAdapter;
   constructor(readonly tracker: Tracker, private readonly rpc: Rpc, chain: ChainAdapter | ElysiumRegistry, readonly hype: NativeUsd, options: EdgeOptions = {}) {
     this.chain = chainOf(chain);
-    this.opts = { recheckSec: options.recheckSec ?? 600, concurrency: options.concurrency ?? 2, now: options.now ?? (() => Date.now()), log: options.log, memory: options.memory };
+    this.opts = { recheckSec: options.recheckSec ?? 600, concurrency: options.concurrency ?? 2, now: options.now ?? (() => Date.now()), log: options.log, memory: options.memory, imageOf: options.imageOf };
   }
 
   ctx(): ViewContext { return { nowSec: Math.floor(this.opts.now() / 1000), head: Number(this.tracker.head), hypeUsd: this.hype.latest, openMcapHype: this.tracker.openMcapHype,
-    native: this.chain.profile.native, nearGradBps: this.chain.profile.nearGradBps }; }
+    native: this.chain.profile.native, nearGradBps: this.chain.profile.nearGradBps, imageOf: this.opts.imageOf }; }
   /** The coin's verdict now: memoised until it trades or transfers, the native coin's price moves or a minute passes. */
   assessment(token: string): Assessment | undefined {
     const k = token.toLowerCase(), probed = this.probes.get(k), coin = this.tracker.coins.get(k);

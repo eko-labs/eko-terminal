@@ -1,0 +1,8 @@
+/* Wallet tags (flag wallet_tags): chart overlay, key and wallet badges. */
+.coin-page .wtag-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.coin-page .wtag-tip{position:absolute;top:24px;width:300px;z-index:4;pointer-events:none;padding:8px 10px;background:var(--panel);border:1px solid var(--edge);border-radius:var(--r1);font-size:12px}
+.coin-page .wtag-tip p{display:flex;align-items:center;gap:5px;margin:3px 0;white-space:nowrap}
+.coin-page .wtag-tip .addr{margin-left:auto;color:var(--muted)}
+.coin-page .wtag-key .wtag-dot{flex:none}
+.wtag-badges{display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle}
+.wtag{display:inline-block;padding:0 5px;border:1px solid color-mix(in srgb,var(--wtag) 55%,transparent);border-radius:999px;color:var(--wtag);font:600 10px/16px var(--sans);white-space:nowrap}

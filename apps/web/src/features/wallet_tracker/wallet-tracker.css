@@ -1,0 +1,44 @@
+/* Tracked wallets (wallet_tracker). Type roles from styles/tokens.css only; readable at 360px. */
+.wt-page{max-width:1100px}
+.wt-page .page-head p{max-width:68ch;color:var(--ink2)}
+.wt-guest{margin:0 0 20px}
+.wt-add{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:12px 16px;align-items:end;margin:0 0 24px}
+.wt-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.wt-field .eyebrow{font:var(--type-label);letter-spacing:var(--type-label-ls);color:var(--faint)}
+.wt-field .input{width:100%;font:var(--type-body)}
+.wt-field-wallet .input{font:var(--type-stat-inline);letter-spacing:var(--type-stat-inline-ls)}
+.wt-check{display:inline-flex;align-items:center;gap:8px;font:var(--type-meta);color:var(--ink2);min-height:32px}
+.wt-check input{width:18px;height:18px;margin:0}
+.wt-add .wt-check{grid-column:1/-1}
+.wt-count{grid-column:1/-1;margin:0;font:var(--type-meta);color:var(--muted)}
+.wt-error{margin:0 0 16px;font:var(--type-body);color:var(--danger)}
+.wt-add .wt-error{grid-column:1/-1;margin:0}
+.wt-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:24px;align-items:start}
+.wt-panel{min-width:0}
+.wt-panel h2{font:var(--type-section);letter-spacing:var(--type-section-ls);color:var(--ink);margin:0 0 8px}
+.wt-panel .empty{font:var(--type-body);color:var(--muted);margin:12px 0}
+.wt-meta{font:var(--type-meta);color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+.wt-wallets,.wt-feed{list-style:none;margin:0;padding:0}
+.wt-wallets li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.wt-id{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wt-nick{font:var(--type-panel);letter-spacing:var(--type-panel-ls);color:var(--ink);overflow-wrap:anywhere}
+.wt-addr{font:var(--type-stat-inline);letter-spacing:var(--type-stat-inline-ls);color:var(--muted)}
+.wt-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.wt-trade{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rule)}
+.wt-trade-who{display:flex;align-items:baseline;gap:10px;min-width:0;flex-wrap:wrap}
+.wt-trade-who time{font:var(--type-meta);color:var(--muted)}
+.wt-trade-what{grid-column:1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font:var(--type-body);color:var(--ink2);min-width:0}
+.wt-side{font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--ink)}
+.wt-side.sell{color:var(--muted)}
+.wt-usd{font:var(--type-stat-inline);letter-spacing:var(--type-stat-inline-ls);color:var(--ink)}
+.wt-native{font:var(--type-stat-inline);letter-spacing:var(--type-stat-inline-ls);color:var(--muted)}
+.wt-of{color:var(--muted)}
+.wt-coin{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.wt-check-link{grid-column:2;grid-row:1/span 2;white-space:nowrap}
+@media(max-width:899px){.wt-grid{grid-template-columns:minmax(0,1fr)}.wt-grid>.wt-panel:last-child{order:-1}}
+@media(max-width:600px){
+ .wt-add{grid-template-columns:minmax(0,1fr)}
+ .wt-add .btn{width:100%;min-height:44px}
+ .wt-trade{grid-template-columns:minmax(0,1fr)}
+ .wt-check-link{grid-column:1;grid-row:auto;justify-self:start;min-height:40px;display:inline-flex;align-items:center}
+}

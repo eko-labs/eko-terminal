@@ -4,9 +4,8 @@ import { decodeEventLog, decodeFunctionResult, encodeAbiParameters, encodeFuncti
 import { parseYaml, v4PoolId, type V4PoolKey } from '@eko/chain';
 
 /**
- * Wallet trading on Robinhood Chain (4663), no custody and no fee: the unsigned call for a Pons coin, its approvals, a
- * quote and the fill read back from the receipt. A Pons coin trades on its bonding curve until it graduates, then in a
- * native-ETH Uniswap v4 pool with the Pons hook. Pure builders plus plain `eth_call` reads; nothing here signs.
+ * Wallet trading on Robinhood Chain (4663), no custody and no fee: unsigned calls, approvals, quotes and receipt fills
+ * for Pons curves and native-ETH or WETH-quoted Uniswap v4 pools. Pure builders plus plain `eth_call` reads; nothing here signs.
  *
  * Proven on an anvil fork of 4663 by scripts/robinhood/fork-trade.ts (buy about $1, sell half, fills equal to the wallet's
  * balance changes to the wei, gas included) for one coin on its curve and one graduated coin.
@@ -85,7 +84,9 @@ const managerAbi = parseAbi(['function extsload(bytes32 slot) view returns (byte
  * TAKE_ALL (0x0f) and the UNWRAP_WETH command (0x0c) appear in the same calls. The fork script executes these exact bytes.
  */
 const V4_SWAP = 0x10, WRAP_ETH = 0x0b, UNWRAP_WETH = 0x0c;
-const SWAP_EXACT_IN_SINGLE = 0x06, SETTLE_ALL = 0x0c, TAKE = 0x0e;
+// v4-periphery Actions.sol / V4Router._handleAction: SETTLE is (Currency, uint256, bool), whereas SETTLE_ALL
+// is (Currency, uint256). A WETH buy settles from the router's wrapped value, so payerIsUser must be false.
+const SWAP_EXACT_IN_SINGLE = 0x06, SETTLE = 0x0b, SETTLE_ALL = 0x0c, TAKE = 0x0e;
 /** v4-periphery ActionConstants: ADDRESS_THIS is the router itself, OPEN_DELTA takes the whole credit, CONTRACT_BALANCE all it holds. */
 const ADDRESS_THIS: Address = '0x0000000000000000000000000000000000000002', OPEN_DELTA = 0n, CONTRACT_BALANCE = 1n << 255n;
 const poolKeyType = { type: 'tuple', name: 'poolKey', components: [{ name: 'currency0', type: 'address' }, { name: 'currency1', type: 'address' }, { name: 'fee', type: 'uint24' },
@@ -98,9 +99,17 @@ const fail = (code: string, message: string, status = 409) => Object.assign(new 
 /** A Permit2 allowance lasts 25 minutes: the web app refuses one over 30, and this leaves room for clock drift (as on Elysium). */
 export const PERMIT2_TTL_SEC = 1500;
 
-function checkRoute(route: RobinhoodRoute) {
-  if (route.kind === 'v4' && (route.key.currency0 !== zeroAddress || !same(route.key.currency1, route.token))) throw new Error('Only native-ETH pools of the coin are traded');
+/** Require a sorted pool pairing the coin with native ETH or WETH. Shared with the venue's precheck. */
+export function checkRoute(route: RobinhoodRoute, a: RobinhoodTradeAddresses) {
+  if (route.kind !== 'v4') return;
+  const { currency0, currency1 } = route.key;
+  const native = currency0 === zeroAddress && same(currency1, route.token);
+  const wrapped = currency0 !== zeroAddress && ((same(currency0, a.weth) && same(currency1, route.token)) || (same(currency1, a.weth) && same(currency0, route.token)));
+  if (BigInt(currency0) >= BigInt(currency1) || !(native || wrapped))
+    throw fail('not_traded', 'Only native-ETH or WETH pools of this coin are traded.');
 }
+const v4Direction = (route: Extract<RobinhoodRoute, { kind: 'v4' }>, side: 'buy' | 'sell') =>
+  side === 'buy' ? !same(route.key.currency0, route.token) : same(route.key.currency0, route.token);
 
 /**
  * The call for one exact-input trade, for the wallet to sign. `recipient` must be the wallet (never a router sentinel:
@@ -114,6 +123,8 @@ function checkRoute(route: RobinhoodRoute) {
  *   and UNWRAP_WETH to the recipient with the minimum again. The round trip through WETH costs two WETH calls and makes
  *   the exact native payout a log (4663's WETH logs the unwrap as a Transfer to the zero address), which a direct TAKE
  *   of ETH never emits; see robinhoodFill. On the fork a $1 v4 sell used ~194k gas, the buy ~157k.
+ * - WETH-quoted v4: a buy first WRAP_ETH to the router, then SETTLE WETH with payerIsUser=false. A sell TAKEs WETH
+ *   to the router and UNWRAP_WETH to the wallet directly, without the native pool's extra wrap.
  */
 export function buildRobinhoodSwap(route: RobinhoodRoute, side: 'buy' | 'sell', amountIn: bigint, minOut: bigint, recipient: Address, deadline: bigint,
   a: RobinhoodTradeAddresses): { to: Address; data: Hex; value: bigint } {
@@ -124,18 +135,27 @@ export function buildRobinhoodSwap(route: RobinhoodRoute, side: 'buy' | 'sell', 
     return { to: route.curve, value: buy ? amountIn : 0n,
       data: encodeFunctionData({ abi: PONS_CURVE_ABI, functionName: side, args: [amountIn, minOut, recipient] }) };
   }
-  checkRoute(route);
+  checkRoute(route, a);
   if (amountIn >= 2n ** 128n || minOut >= 2n ** 128n) throw new Error('Invalid trade amounts');
-  const { key } = route, paid = buy ? key.currency0 : key.currency1, received = buy ? key.currency1 : key.currency0;
-  const swap = encodeAbiParameters(exactInputSingle, [{ poolKey: key, zeroForOne: buy, amountIn, amountOutMinimum: minOut, reserved: 0n, hookData: '0x' }]);
-  const settle = encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [paid, amountIn]);
+  const { key } = route, zeroForOne = v4Direction(route, side), wrapped = key.currency0 !== zeroAddress;
+  const paid = zeroForOne ? key.currency0 : key.currency1, received = zeroForOne ? key.currency1 : key.currency0;
+  const swap = encodeAbiParameters(exactInputSingle, [{ poolKey: key, zeroForOne, amountIn, amountOutMinimum: minOut, reserved: 0n, hookData: '0x' }]);
+  const settleFromRouter = buy && wrapped;
+  const settle = settleFromRouter
+    ? encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }, { type: 'bool' }], [paid, amountIn, false])
+    : encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [paid, amountIn]);
   const take = encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint256' }], [received, buy ? recipient : ADDRESS_THIS, OPEN_DELTA]);
-  const v4 = encodeAbiParameters([{ type: 'bytes' }, { type: 'bytes[]' }], [bytes(SWAP_EXACT_IN_SINGLE, SETTLE_ALL, TAKE), [swap, settle, take]]);
-  if (buy) return { to: a.universalRouter, value: amountIn, data: encodeFunctionData({ abi: universalRouterAbi, functionName: 'execute', args: [bytes(V4_SWAP), [v4], deadline] }) };
+  const v4 = encodeAbiParameters([{ type: 'bytes' }, { type: 'bytes[]' }], [bytes(SWAP_EXACT_IN_SINGLE, settleFromRouter ? SETTLE : SETTLE_ALL, TAKE), [swap, settle, take]]);
+  if (buy) {
+    const wrap = encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [ADDRESS_THIS, amountIn]);
+    return { to: a.universalRouter, value: amountIn, data: encodeFunctionData({ abi: universalRouterAbi, functionName: 'execute',
+      args: [wrapped ? bytes(WRAP_ETH, V4_SWAP) : bytes(V4_SWAP), wrapped ? [wrap, v4] : [v4], deadline] }) };
+  }
   const wrap = encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [ADDRESS_THIS, CONTRACT_BALANCE]);
   const unwrap = encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [recipient, minOut]);
   return { to: a.universalRouter, value: 0n,
-    data: encodeFunctionData({ abi: universalRouterAbi, functionName: 'execute', args: [bytes(V4_SWAP, WRAP_ETH, UNWRAP_WETH), [v4, wrap, unwrap], deadline] }) };
+    data: encodeFunctionData({ abi: universalRouterAbi, functionName: 'execute',
+      args: [wrapped ? bytes(V4_SWAP, UNWRAP_WETH) : bytes(V4_SWAP, WRAP_ETH, UNWRAP_WETH), wrapped ? [v4, unwrap] : [v4, wrap, unwrap], deadline] }) };
 }
 
 /**
@@ -144,6 +164,7 @@ export function buildRobinhoodSwap(route: RobinhoodRoute, side: 'buy' | 'sell', 
  * Permit2). A v4 sell needs the coin approved to Permit2, then a Permit2 allowance to the router that ends in 25 minutes.
  */
 export function robinhoodApprovals(route: RobinhoodRoute, side: 'buy' | 'sell', amountIn: bigint, a: RobinhoodTradeAddresses, nowSec = Math.floor(Date.now() / 1000)): RobinhoodApproval[] {
+  checkRoute(route, a);
   if (side === 'buy') return [];
   if (route.kind === 'curve') return [{ kind: 'erc20', token: route.token, spender: route.curve, amount: amountIn.toString() }];
   // Permit2 reads max uint160 as unlimited, so an exact amount must stay below it.
@@ -267,17 +288,17 @@ export async function robinhoodQuote(rpc: Rpc, route: RobinhoodRoute, side: 'buy
     if (o.out <= 0n) throw fail('amount_out_of_range', 'Amount too small for this curve.', 400);
     return { expectedOut: o.out, priceImpactBps: bps(amountIn, s.tokenReserve + amountIn), feeBps };
   }
-  checkRoute(route);
+  checkRoute(route, a);
   if (amountIn >= 2n ** 128n) throw fail('amount_out_of_range', 'Amount too large.', 400);
-  const buy = side === 'buy', ref = amountIn / 1000n;
+  const zeroForOne = v4Direction(route, side), ref = amountIn / 1000n;
   const quote = async (exactAmount: bigint) => decodeFunctionResult({ abi: v4QuoterAbi, functionName: 'quoteExactInputSingle',
-    data: await call(rpc, a.quoter, encodeFunctionData({ abi: v4QuoterAbi, functionName: 'quoteExactInputSingle', args: [{ poolKey: route.key, zeroForOne: buy, exactAmount, hookData: '0x' }] })) })[0];
+    data: await call(rpc, a.quoter, encodeFunctionData({ abi: v4QuoterAbi, functionName: 'quoteExactInputSingle', args: [{ poolKey: route.key, zeroForOne, exactAmount, hookData: '0x' }] })) })[0];
   const [expectedOut, refOut, price] = await Promise.all([
     quote(amountIn).catch(() => { throw fail('quote_failed', 'The pool would not quote this trade.'); }),
     ref > 0n ? quote(ref).catch(() => 0n) : 0n, readV4Price(rpc, route.key, a)]);
   if (price.sqrtPriceX96 === 0n) throw fail('route_unavailable', 'The pool is not initialized.');
-  // currency0 is ETH: the price is coin per wei = sqrtP² / 2^192.
-  const p2 = price.sqrtPriceX96 * price.sqrtPriceX96, atPrice = (x: bigint) => buy ? x * p2 >> 192n : (x << 192n) / p2;
+  // sqrtP² / 2^192 is currency1 per currency0 in raw units, whichever side holds ETH/WETH.
+  const p2 = price.sqrtPriceX96 * price.sqrtPriceX96, atPrice = (x: bigint) => zeroForOne ? x * p2 >> 192n : (x << 192n) / p2;
   const atRef = refOut > 0n ? refOut * amountIn / ref : 0n;
   return { expectedOut, priceImpactBps: bps(atRef - expectedOut, atRef), feeBps: refOut > 0n ? bps(atPrice(ref) - refOut, atPrice(ref)) : 0 };
 }
@@ -293,15 +314,16 @@ export async function robinhoodQuote(rpc: Rpc, route: RobinhoodRoute, side: 'buy
  *   (such a buy is never quoted).
  * - v4: the pool's Swap amounts are not what the wallet paid or got: the Pons hook takes its fee around the swap (the
  *   Elysium lesson; on the fork a $1 buy's Swap paid out 23,365 coin and the wallet received 22,676). A buy's `filledIn`
- *   is therefore absent: the integrator records the transaction's value, which SETTLE_ALL spends whole. A sell's
+ *   is therefore absent: the integrator records the transaction's value, spent by SETTLE_ALL ETH or WRAP_ETH + SETTLE WETH. A sell's
  *   `filledOut` is the router's WETH unwrap to the wallet, exact; if that log is missing (a call not built by
- *   buildRobinhoodSwap) it is absent and the integrator measures the wallet's balance change instead.
+ *   buildRobinhoodSwap) a native pool leaves it absent for the integrator's balance check; a WETH pool requires an unwrap.
  */
 export function robinhoodFill(receipt: Receipt, route: RobinhoodRoute, side: 'buy' | 'sell', wallet: Address,
   a: RobinhoodTradeAddresses = registryAddresses()): { filledIn?: bigint; filledOut?: bigint } | null {
   if (receipt.status !== '0x1') return null;
+  try { checkRoute(route, a); } catch { return null; }
   let received = 0n, sent = 0n, burned = 0n, withdrawn = 0n;
-  const legs: { party: string; tokens: bigint; eth: bigint }[] = [], swaps: string[] = [];
+  const legs: { party: string; tokens: bigint; eth: bigint }[] = [], swaps: { sender: Address; amount0: bigint; amount1: bigint }[] = [];
   const poolId = route.kind === 'v4' ? v4PoolId(route.key).toLowerCase() : null;
   for (const l of receipt.logs) {
     try {
@@ -315,7 +337,7 @@ export function robinhoodFill(receipt: Receipt, route: RobinhoodRoute, side: 'bu
         if (ev.eventName === 'CurveSell' && side === 'sell') legs.push({ party: ev.args.seller, tokens: ev.args.tokensIn, eth: ev.args.quoteOut });
       } else if (route.kind === 'v4' && same(l.address, a.poolManager)) {
         const ev = decodeEventLog({ abi: managerAbi, eventName: 'Swap', topics: l.topics as [Hex, ...Hex[]], data: l.data, strict: true });
-        if (ev.args.id.toLowerCase() === poolId) swaps.push(ev.args.sender);
+        if (ev.args.id.toLowerCase() === poolId) swaps.push(ev.args);
       } else if (route.kind === 'v4' && same(l.address, a.weth)) {
         // 4663's WETH logs a wrap as Transfer(0 → router) and an unwrap as Transfer(router → 0), with no Deposit or
         // Withdrawal (seen on the fork). A WETH9 would log Withdrawal(src, wad); either counts, never both.
@@ -331,10 +353,13 @@ export function robinhoodFill(receipt: Receipt, route: RobinhoodRoute, side: 'bu
     if (side === 'buy') return received > sent ? { filledIn: leg.eth, filledOut: received - sent } : null;
     return sent > received ? { filledIn: sent - received, filledOut: leg.eth } : null;
   }
-  if (swaps.length !== 1 || !same(swaps[0]!, a.universalRouter)) return null;
+  if (swaps.length !== 1 || !same(swaps[0]!.sender, a.universalRouter)) return null;
+  const { amount0, amount1 } = swaps[0]!, zeroForOne = v4Direction(route, side);
+  if (zeroForOne ? amount0 >= 0n || amount1 <= 0n : amount1 >= 0n || amount0 <= 0n) return null;
   if (side === 'buy') return received > sent ? { filledOut: received - sent } : null;
   if (sent <= received) return null;
   const unwrapped = withdrawn || burned;
+  if (route.key.currency0 !== zeroAddress && unwrapped <= 0n) return null;
   return unwrapped > 0n ? { filledIn: sent - received, filledOut: unwrapped } : { filledIn: sent - received };
 }
 

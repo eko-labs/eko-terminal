@@ -1,33 +1,43 @@
 import { zeroAddress, type Address } from 'viem';
-import { buildRobinhoodSwap, robinhoodApprovals, robinhoodFill, robinhoodQuote, type RobinhoodTradeAddresses } from './robinhood/trade.js';
+import type { V4PoolKey } from '@eko/chain';
+import { buildRobinhoodSwap, checkRoute, robinhoodApprovals, robinhoodFill, robinhoodQuote, type RobinhoodTradeAddresses } from './robinhood/trade.js';
+import type { CoinState } from '../tracker.js';
 import type { TradeVenue } from './types.js';
 
 const fail = (message: string, code: string, status: number) => Object.assign(new Error(message), { code, status });
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Trading on Robinhood Chain through the Robinhood trade module (chains/robinhood/trade.ts): a coin's Pons bonding curve
- * before it graduates, its Pons-hooked Uniswap v4 pool after; a hookless native-ETH pool (the unbranded launcher's).
- * A pool whose hook is not reviewed (Pangea's, long.xyz's) is checked but never traded (precheck). A v4
+ * before it graduates, or an ETH/WETH Uniswap v4 pool with no hook or the configured Pons, Pangea or long.xyz hook. A v4
  * trade calls the Universal Router and a sell approves Permit2 (the public config's routers and spenders). Every Pons
  * coin has its own curve, so no curve is listed there: the quote names the coin's curve (route venue pons_curve, poolId
  * = the curve), and the web accepts it as the call's target and as the spender of that coin's approval, for that quote
  * only (apps/web/src/lib/tradeFlow.ts).
  */
-export function robinhoodVenue(a: RobinhoodTradeAddresses & { ponsHook?: Address }): TradeVenue {
+export function robinhoodVenue(a: RobinhoodTradeAddresses & { ponsHook?: Address; pangeaHook?: Address; longHook?: Address }): TradeVenue {
+  const hooks = [zeroAddress, a.ponsHook, a.pangeaHook, a.longHook].filter((h): h is Address => !!h);
+  const checkPool = (coin: CoinState, key: V4PoolKey | null) => {
+    if (key && !hooks.some(h => same(h, key.hooks)))
+      throw fail('EKO checks this coin but does not trade it: its pool runs a hook EKO does not trade through.', 'not_traded', 409);
+    const quote = key && same(key.currency0, coin.token) ? key.currency1
+      : key && same(key.currency1, coin.token) ? key.currency0 : coin.quote;
+    if (quote && quote !== zeroAddress && !same(quote, a.weth)) {
+      const symbol = coin.quote && same(quote, coin.quote) ? coin.quoteConverted?.symbol : undefined;
+      throw fail(`EKO checks this coin, but its pool trades against ${symbol || 'another token'} rather than ETH/WETH.`, 'not_traded', 409);
+    }
+    if (key) checkRoute({ kind: 'v4', key, token: coin.token }, a);
+  };
   return {
     routers: [a.universalRouter], spenders: [a.permit2], permit2: a.permit2,
     precheck(coin) {
-      // A hook can change what a swap pays or returns. EKO builds trades only through the Pons hook (the registry's): it
-      // checks coins in other hooked pools (Pangea; long.xyz, even where the verdict counts the Doppler hook reviewed) but
-      // does not trade them. Hookless pools go through the reviewed Universal Router.
-      const hook = coin.key?.hooks;
-      if (hook && hook !== zeroAddress && !(a.ponsHook && hook.toLowerCase() === a.ponsHook.toLowerCase()))
-        throw fail('EKO checks this coin but does not trade it: its pool runs a hook EKO does not trade through.', 'not_traded', 409);
+      checkPool(coin, coin.key);
     },
     route(coin, check) {
       if (coin.curve && !coin.graduated) return { kind: 'curve', curve: coin.curve.address, token: coin.token };
       const key = coin.key ?? check?.key;
-      if (!key || key.currency0 !== zeroAddress) throw fail('This coin\'s pool could not be read; try again shortly.', 'route_unavailable', 503);
+      if (!key) throw fail('This coin\'s pool could not be read; try again shortly.', 'route_unavailable', 503);
+      checkPool(coin, key);
       return { kind: 'v4', key, token: coin.token };
     },
     quote: (rpc, route, side, amountIn) => robinhoodQuote(rpc, route, side, amountIn, a),

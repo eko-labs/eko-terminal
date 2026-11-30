@@ -13,6 +13,8 @@ export const CoinSummarySchema = z.object({
   address: AddressSchema,
   name: UntrustedSchema,
   symbol: UntrustedSchema,
+  // TODO(spec): additive token artwork from DexScreener; absent until available.
+  imageUrl: z.string().url().optional(),
   launchpad: CoinCardSchema.shape.identity.shape.launchpad,
   // TODO(spec): additive. The quote token's ticker for a coin quoted in a token (CoinCard identity.quoteSymbol).
   quoteSymbol: CoinCardSchema.shape.identity.shape.quoteSymbol,

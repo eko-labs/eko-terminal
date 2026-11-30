@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decodeAbiParameters, decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionResult, getAddress, keccak256, parseAbi, toFunctionSelector, zeroAddress, type Address, type Hex } from 'viem';
-import { v4PoolId } from '@eko/chain';
+import { v4PoolId, type V4PoolKey } from '@eko/chain';
+import { LONGXYZ, PANGEA } from './profile.js';
+import { pangeaPoolKey } from './events.js';
 import { buildRobinhoodSwap, loadRobinhoodTradeAddresses, PERMIT2_TTL_SEC, PONS_CURVE_ABI, ponsBuyOut, ponsPoolKey, ponsSellOut, robinhoodApprovals, robinhoodApprovalTx,
   robinhoodFill, robinhoodHeldApprovals, robinhoodQuote, robinhoodRoute, universalRouterAbi, v4QuoterAbi, type PonsCurveState, type RobinhoodRoute } from './trade.js';
 
@@ -73,7 +75,7 @@ describe('buildRobinhoodSwap', () => {
     expect(decodeAbiParameters(addr2, inputs[2]!)).toEqual([wallet, 555n]);
   });
 
-  it('refuses router sentinels as recipients, non-native or foreign pools, and bad amounts', () => {
+  it('refuses router sentinels as recipients, unsorted or foreign pools, and bad amounts', () => {
     expect(() => buildRobinhoodSwap(curveRoute, 'buy', 1n, 1n, '0x0000000000000000000000000000000000000001', 1n, a)).toThrow(/wallet/);
     expect(() => buildRobinhoodSwap({ ...v4Route, key: { ...key, currency0: a.weth } }, 'buy', 1n, 1n, wallet, 1n, a)).toThrow(/native/);
     expect(() => buildRobinhoodSwap({ ...v4Route, token: other }, 'buy', 1n, 1n, wallet, 1n, a)).toThrow(/native/);
@@ -191,8 +193,8 @@ const transfer = (t: Address, from: Address, to: Address, v: bigint) => log(t, t
 const curveEvent = (name: 'CurveBuy' | 'CurveSell', party: Address, amounts: [bigint, bigint, bigint, bigint]) =>
   log(curve, PONS_CURVE_ABI, name, name === 'CurveBuy' ? { buyer: party, recipient: party } : { seller: party, recipient: party },
     encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], amounts));
-const swapLog = (sender: Address, amount0: bigint, amount1: bigint) => log(a.poolManager, parseAbi(['event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)']),
-  'Swap', { id: v4PoolId(key), sender }, encodeAbiParameters([{ type: 'int128' }, { type: 'int128' }, { type: 'uint160' }, { type: 'uint128' }, { type: 'int24' }, { type: 'uint24' }], [amount0, amount1, 1n, 1n, 0, 0]));
+const swapLog = (sender: Address, amount0: bigint, amount1: bigint, poolKey = key) => log(a.poolManager, parseAbi(['event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)']),
+  'Swap', { id: v4PoolId(poolKey), sender }, encodeAbiParameters([{ type: 'int128' }, { type: 'int128' }, { type: 'uint160' }, { type: 'uint128' }, { type: 'int24' }, { type: 'uint24' }], [amount0, amount1, 1n, 1n, 0, 0]));
 const ok = (...logs: { address: string; topics: Hex[]; data: Hex }[]) => ({ status: '0x1' as Hex, logs });
 
 describe('robinhoodFill', () => {
@@ -246,5 +248,127 @@ describe('robinhoodRoute', () => {
     expect(key).toEqual({ currency0: zeroAddress, currency1: key.currency1, fee: 0, tickSpacing: 200, hooks: a.ponsHook });
     await expect(robinhoodRoute(mockRpc({ ...graduated, [`${lc(a.poolManager)}:extsload`]: word(0n) }), { token, curve }, a)).rejects.toMatchObject({ code: 'route_unavailable' });
     await expect(robinhoodRoute(mockRpc(curveAnswers({ ...state, readyToGraduate: true })), { token, curve }, a)).rejects.toMatchObject({ code: 'route_unavailable' });
+  });
+});
+
+const highToken = getAddress('0x1000000000000000000000000000000000000001');
+const poolRoutes: { name: string; route: Extract<RobinhoodRoute, { kind: 'v4' }>; wrapped: boolean; wethIs0: boolean }[] = [
+  { name: 'native-ETH Pangea', route: { kind: 'v4', key: pangeaPoolKey(token, PANGEA.hook), token }, wrapped: false, wethIs0: true },
+  { name: 'long.xyz WETH < token', route: { kind: 'v4', token: highToken,
+    key: { currency0: a.weth, currency1: highToken, hooks: LONGXYZ.hook, fee: 0x800000, tickSpacing: 8 } }, wrapped: true, wethIs0: true },
+  { name: 'long.xyz token < WETH', route: { kind: 'v4', token,
+    key: { currency0: token, currency1: a.weth, hooks: LONGXYZ.hook, fee: 0x800000, tickSpacing: 200 } }, wrapped: true, wethIs0: false },
+];
+
+describe.each(poolRoutes)('$name trading', ({ route, wrapped, wethIs0 }) => {
+  it.each(['buy', 'sell'] as const)('encodes an exact-input %s with the correct payer and wallet output', side => {
+    const buy = side === 'buy', amountIn = 10n ** 15n, minOut = 900n, deadline = 1_800_000_000n;
+    const tx = buildRobinhoodSwap(route, side, amountIn, minOut, wallet, deadline, a);
+    expect(tx).toMatchObject({ to: a.universalRouter, value: buy ? amountIn : 0n });
+    const { args: [commands, inputs, expires] } = decodeFunctionData({ abi: universalRouterAbi, data: tx.data });
+    expect(expires).toBe(deadline);
+    expect(commands).toBe(buy ? wrapped ? '0x0b10' : '0x10' : wrapped ? '0x100c' : '0x100b0c');
+    expect(inputs).toHaveLength(buy ? wrapped ? 2 : 1 : wrapped ? 2 : 3);
+    if (buy && wrapped) expect(decodeAbiParameters(addr2, inputs[0]!)).toEqual([ADDRESS_THIS, amountIn]);
+    const [actions, params] = decodeAbiParameters([{ type: 'bytes' }, { type: 'bytes[]' }], inputs[buy && wrapped ? 1 : 0]!);
+    expect(actions).toBe(buy && wrapped ? '0x060b0e' : '0x060c0e');
+    expect(params).toHaveLength(3);
+    expect(decodeAbiParameters(sixField, params[0]!)[0]).toEqual({ poolKey: route.key, zeroForOne: buy ? wethIs0 : !wethIs0,
+      amountIn, amountOutMinimum: minOut, reserved: 0n, hookData: '0x' });
+    const quote = wrapped ? a.weth : zeroAddress;
+    if (buy && wrapped) {
+      expect(decodeAbiParameters([{ type: 'address' }, { type: 'uint256' }, { type: 'bool' }], params[1]!)).toEqual([a.weth, amountIn, false]);
+      expect(params[1]!.length).toBe(2 + 3 * 64);
+    } else expect(decodeAbiParameters(addr2, params[1]!)).toEqual([buy ? quote : route.token, amountIn]);
+    expect(decodeAbiParameters(addr3, params[2]!)).toEqual([buy ? route.token : quote, buy ? wallet : ADDRESS_THIS, 0n]);
+    if (!buy) {
+      if (!wrapped) expect(decodeAbiParameters(addr2, inputs[1]!)).toEqual([ADDRESS_THIS, 1n << 255n]);
+      expect(decodeAbiParameters(addr2, inputs.at(-1)!)).toEqual([wallet, minOut]);
+    }
+    for (const recipient of [zeroAddress, ADDRESS_THIS, '0x000000000000000000000000000000000000ffff'] as Address[])
+      expect(() => buildRobinhoodSwap(route, side, amountIn, minOut, recipient, deadline, a)).toThrow(/wallet/);
+  });
+
+  it.each(['buy', 'sell'] as const)('quotes %s in the correct direction and prices fees using that direction', async side => {
+    const zeroForOne = side === 'buy' ? wethIs0 : !wethIs0, amountIn = 4_000_000n;
+    const atPrice = (amount: bigint) => zeroForOne ? amount * 4n : amount / 4n;
+    const quoted: bigint[] = [];
+    const rpc = { async request(i: { method: string; params: readonly unknown[] }) {
+      expect(i.method).toBe('eth_call');
+      const { to, data } = i.params[0] as { to: Address; data: Hex };
+      if (sameAddress(to, a.poolManager)) return word(2n * 2n ** 96n);
+      expect(to).toBe(a.quoter);
+      const { args: [p] } = decodeFunctionData({ abi: v4QuoterAbi, data });
+      expect(p).toMatchObject({ poolKey: route.key, zeroForOne, hookData: '0x' });
+      quoted.push(p.exactAmount);
+      const out = atPrice(p.exactAmount) * 97n / 100n * (p.exactAmount === amountIn ? 99n : 100n) / 100n;
+      return encodeFunctionResult({ abi: v4QuoterAbi, functionName: 'quoteExactInputSingle', result: [out, 100_000n] });
+    } };
+    expect(await robinhoodQuote(rpc, route, side, amountIn, a)).toEqual({ expectedOut: atPrice(amountIn) * 97n / 100n * 99n / 100n, feeBps: 300, priceImpactBps: 100 });
+    expect(quoted).toEqual([amountIn, amountIn / 1000n]);
+  });
+
+  it('buys without approvals and sells with exact token approvals through Permit2', () => {
+    expect(robinhoodApprovals(route, 'buy', 77n, a)).toEqual([]);
+    const approvals = robinhoodApprovals(route, 'sell', 77n, a, 1_000);
+    expect(approvals).toEqual([
+      { kind: 'erc20', token: route.token, spender: a.permit2, amount: '77' },
+      { kind: 'permit2', token: route.token, spender: a.universalRouter, amount: '77', expiration: 1_000 + PERMIT2_TTL_SEC },
+    ]);
+    const abi = parseAbi(['function approve(address spender, uint256 amount)', 'function approve(address token, address spender, uint160 amount, uint48 expiration)']);
+    const [erc20, permit2] = approvals.map(ap => robinhoodApprovalTx(ap, a));
+    expect(erc20).toMatchObject({ to: route.token, value: 0n });
+    expect(decodeFunctionData({ abi, data: erc20!.data }).args).toEqual([a.permit2, 77n]);
+    expect(permit2).toMatchObject({ to: a.permit2, value: 0n });
+    expect(decodeFunctionData({ abi, data: permit2!.data }).args).toEqual([route.token, a.universalRouter, 77n, 1_000 + PERMIT2_TTL_SEC]);
+    expect(() => robinhoodApprovals(route, 'sell', 2n ** 160n - 1n, a)).toThrow(/amounts/);
+  });
+
+  it.each(['buy', 'sell'] as const)('parses %s from the exact pool, swap direction and wallet transfers', side => {
+    const buy = side === 'buy', zeroForOne = buy ? wethIs0 : !wethIs0;
+    const swap = swapLog(a.universalRouter, zeroForOne ? -1000n : 990n, zeroForOne ? 990n : -1000n, route.key);
+    const coins = buy ? transfer(route.token, a.poolManager, wallet, 960n) : transfer(route.token, wallet, a.poolManager, 1000n);
+    const unwrap = transfer(a.weth, a.universalRouter, zeroAddress, 970n);
+    const logs = buy ? [swap, coins] : [swap, coins, unwrap];
+    expect(robinhoodFill(ok(...logs), route, side, wallet, a)).toEqual(buy ? { filledOut: 960n } : { filledIn: 1000n, filledOut: 970n });
+    expect(robinhoodFill({ ...ok(...logs), status: '0x0' }, route, side, wallet, a)).toBeNull();
+    expect(robinhoodFill(ok(...logs), route, side, other, a)).toBeNull();
+    expect(robinhoodFill(ok(...logs, swap), route, side, wallet, a)).toBeNull();
+    expect(robinhoodFill(ok(...logs.slice(1)), route, side, wallet, a)).toBeNull();
+    expect(robinhoodFill(ok(swap, ...(buy ? [] : [unwrap])), route, side, wallet, a)).toBeNull();
+    for (const [amount0, amount1] of [[zeroForOne ? 1000n : -990n, zeroForOne ? -990n : 1000n], [0n, 990n], [-1000n, 0n], [-1000n, -990n], [1000n, 990n]])
+      expect(robinhoodFill(ok(swapLog(a.universalRouter, amount0!, amount1!, route.key), ...logs.slice(1)), route, side, wallet, a)).toBeNull();
+    const foreignSwap = swapLog(a.universalRouter, zeroForOne ? -1000n : 990n, zeroForOne ? 990n : -1000n, { ...route.key, fee: 500 });
+    expect(robinhoodFill(ok(foreignSwap, ...logs.slice(1)), route, side, wallet, a)).toBeNull();
+    expect(robinhoodFill(ok({ ...swap, address: other }, ...logs.slice(1)), route, side, wallet, a)).toBeNull();
+    expect(robinhoodFill(ok(swapLog(other, zeroForOne ? -1000n : 990n, zeroForOne ? 990n : -1000n, route.key), ...logs.slice(1)), route, side, wallet, a)).toBeNull();
+    if (!buy) {
+      for (const badUnwrap of [transfer(a.weth, other, zeroAddress, 970n), transfer(other, a.universalRouter, zeroAddress, 970n), transfer(a.weth, a.universalRouter, other, 970n)])
+        expect(robinhoodFill(ok(swap, coins, badUnwrap), route, side, wallet, a)).toEqual(wrapped ? null : { filledIn: 1000n });
+    }
+  });
+});
+
+const sameAddress = (left: Address, right: Address) => lc(left) === lc(right);
+describe('v4 route validation', () => {
+  const stock = getAddress('0x2000000000000000000000000000000000000001');
+  const invalidKeys: V4PoolKey[] = [
+    { ...key, currency0: token, currency1: stock },
+    { ...key, currency0: a.weth, currency1: stock }, // neither side is the route's coin
+    { ...key, currency0: zeroAddress, currency1: other },
+    { ...key, currency0: a.weth, currency1: token }, // unsorted
+    { ...key, currency0: token, currency1: token },
+  ];
+  it.each(invalidKeys)('refuses invalid currency pairs before quoting, building, approving or parsing fills', async invalidKey => {
+    const route: RobinhoodRoute = { kind: 'v4', key: invalidKey, token }, rpc = mockRpc({});
+    await expect(robinhoodQuote(rpc, route, 'buy', 1n, a)).rejects.toMatchObject({ code: 'not_traded', status: 409 });
+    expect(rpc.calls).toHaveLength(0);
+    expect(() => buildRobinhoodSwap(route, 'buy', 1n, 1n, wallet, 1n, a)).toThrow(/ETH/);
+    expect(() => robinhoodApprovals(route, 'sell', 1n, a)).toThrow(/ETH/);
+    expect(robinhoodFill(ok(swapLog(a.universalRouter, -1n, 1n, invalidKey), transfer(token, a.poolManager, wallet, 1n)), route, 'buy', wallet, a)).toBeNull();
+  });
+  it('does not treat native ETH as an ERC-20 coin in an ETH/WETH pool', () => {
+    const route: RobinhoodRoute = { kind: 'v4', key: { ...key, currency1: a.weth }, token: zeroAddress };
+    expect(() => buildRobinhoodSwap(route, 'buy', 1n, 1n, wallet, 1n, a)).toThrow(/ETH/);
   });
 });

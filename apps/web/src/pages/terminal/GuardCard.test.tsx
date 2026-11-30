@@ -88,6 +88,19 @@ describe('packet 036 Guard card fixtures', () => {
     expect(html).toContain('class="panel guard-section"');
     expect(html).toContain(guardBuyText(guard, 'balanced')); expect(html).toContain('Sells use a separate'); expect(html).toContain('Receipt');
   });
+  it('keeps the snapshot but hides pending receipt links, while retaining anchored verification', () => {
+    // Exercise a pending producer response even though the shared V2 union omits that status.
+    const pending = { ...views.high, receipt: { id: 'pending:sample', payloadHash: views.high.receipt.payloadHash, status: 'pending' } } as unknown as GuardAssessmentV2;
+    const html = render(<GuardAssessment guard={pending} />);
+    expect(html).toContain('Snapshot block 123');
+    expect(html).not.toContain('href="/receipt/pending:sample"');
+    expect(html).not.toContain('Receipt pending');
+    const anchored = render(<GuardAssessment guard={{ ...pending, receipt: { id: 'sample-anchor', payloadHash: views.high.receipt.payloadHash, status: 'anchored', root: `0x${'11'.repeat(32)}`, batchId: 1, proof: [], txHash: `0x${'22'.repeat(32)}` } }} />);
+    expect(anchored).toContain('Snapshot block 123');
+    expect(anchored).toContain('Receipt anchored');
+    expect(anchored).toContain('href="/receipt/sample-anchor"');
+    expect(render(<GuardAssessment guard={views.high} />)).toContain(`href="/receipt/${views.high.receipt.id}"`);
+  });
   it('keeps every flagged finding in the first list with evidence one disclosure away', () => {
     const guard = { ...views.high, reasons: [100, 1000, 10000, 100].map(sizeUsd => ({ ...views.high.reasons[0], parameters: { ...views.high.reasons[0].parameters, sizeUsd } })) } as GuardAssessmentV2;
     const html = render(<GuardAssessment guard={GuardAssessmentV2Schema.parse(guard)} />);
