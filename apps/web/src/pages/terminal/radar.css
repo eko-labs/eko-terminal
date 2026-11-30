@@ -20,7 +20,9 @@
 
 /* Radar: Hot right now */
 .hot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.htile{display:flex;flex-direction:column;gap:10px;padding:14px 16px 13px;border:1px solid #1b3446;border-radius:var(--r3);background:linear-gradient(180deg,#8fcaf014,transparent 70%),var(--panel);box-shadow:inset 0 1px 0 #8fcaf02e;text-align:left;color:inherit;transition:border-color .15s,transform .25s var(--e-out);animation:rise .45s var(--e-out) backwards}
+.htile{display:flex;flex-direction:column;gap:10px;padding:14px 16px 13px;border:1px solid #1b3446;border-radius:var(--r3);background:linear-gradient(180deg,#8fcaf014,transparent 70%),var(--panel);text-align:left;color:inherit;transition:border-color .15s,transform .25s var(--e-out);animation:rise .45s var(--e-out) backwards}
+.htile::after{content:'';position:absolute;left:-1px;top:-1px;width:26px;height:2px;background:var(--accent);opacity:.85;border-top-left-radius:var(--r3);pointer-events:none}
+.htile[class*=mk-ember]::after,.htile:has(.verdict.danger)::after{background:var(--danger)}
 .htile:nth-child(2){animation-delay:60ms}.htile:nth-child(3){animation-delay:120ms}
 .htile:hover{border-color:#3d6f91;transform:translateY(-1px)}
 .htile.sel{border-color:#8fcaf0aa}
@@ -321,10 +323,12 @@
 .score-px i{display:block;flex:1 1 0;min-width:3px;max-width:6px;background:repeating-linear-gradient(0deg,var(--off) 0 2px,transparent 2px 3px)}
 .score-px i.on{background:repeating-linear-gradient(0deg,var(--band) 0 2px,transparent 2px 3px);box-shadow:0 0 5px -1px var(--band-glow)}
 .score-px.score-dim i.on{background:repeating-linear-gradient(0deg,var(--faint) 0 2px,transparent 2px 3px);box-shadow:none}
-.rt-score{display:inline-flex;flex-direction:column;align-items:flex-end;gap:5px;cursor:help}
-.rt-score-top{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}
+.rt-score{display:inline-flex;flex-direction:column;align-items:center;gap:5px;min-width:86px;cursor:help}
+.rt-score-top{display:inline-flex;align-items:baseline;justify-content:center;gap:5px;white-space:nowrap}
 .rt-score-top b{font-weight:500;color:var(--band,var(--ink))}
-.rt-score .score-px{width:60px}
+.rt-score .score-px{width:100%;min-width:86px}
+.rt-score .score-px i{max-width:none}
+.rt .c-act .btn[disabled]{background:rgba(240,140,126,.06);border-color:rgba(240,140,126,.22);color:rgba(240,140,126,.68)}
 .rt tr.h-avoid .rt-score .score-px i.on{opacity:.8}
 .radar .htile-facts .htile-score small.score-word{font:var(--type-label);font-size:10px;letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--band)}
 .radar-insp .insp-score{display:inline-flex;align-items:baseline;gap:6px;margin-left:auto;font:var(--type-stat);letter-spacing:var(--type-stat-ls)}
@@ -360,7 +364,7 @@
    that still does not fit ends in an ellipsis. */
 .radar .htile-tags{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;height:24px;row-gap:24px}
 .radar .htile-tags>:is(.verdict,.guard-chip){order:-1;min-width:0}
-.radar .htile-tags .verdict{display:block;overflow:hidden;text-overflow:ellipsis;line-height:22px}
+.radar .htile-tags .verdict{display:block;overflow:hidden;text-overflow:ellipsis;line-height:24px}
 .radar .htile-tags .verdict svg{display:inline-block;margin-right:6px;vertical-align:-1px}
 /* Figures: the market cap label shortens to MC, and on the narrowest cards the market cap gives its room to the
    other three (it stays in the coin panel and the table). */
@@ -373,9 +377,9 @@
 .insp-explorer{margin-left:8px;font:var(--type-meta);color:var(--ink2);text-decoration:none;white-space:nowrap}.insp-explorer:hover{color:var(--ink)}
 
 /* Fixed artwork slots keep tickers aligned while images load or fall back.
-   A subtle phosphor halftone/dither screen harmonises bright external artwork with the dark terminal while staying legible. */
-.coin-avatar{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border-radius:50%;background:var(--raise);color:var(--muted);box-shadow:inset 0 0 0 1px var(--rule2);font-family:var(--font-mono);font-weight:500;line-height:1;letter-spacing:0;vertical-align:middle}
-.coin-avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit;filter:saturate(.76) contrast(1.12) brightness(.9);transition:filter .18s var(--e-out)}
-.coin-avatar:has(img)::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background-image:radial-gradient(rgba(2,6,10,.58) .72px,transparent .85px),radial-gradient(circle at 50% 50%,transparent 56%,rgba(2,6,10,.42) 100%),linear-gradient(180deg,rgba(143,202,240,.14),rgba(2,6,10,.18));background-size:3px 3px,100% 100%,100% 100%;box-shadow:inset 0 0 0 1px rgba(143,202,240,.22)}
-:is(tr:hover,.htile:hover,.prow:hover) .coin-avatar img{filter:saturate(.92) contrast(1.06) brightness(.98)}
+   Recessed dark lens bezel + subtle glass specular rim integrates external artwork without muddying detail. */
+.coin-avatar{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border-radius:50%;padding:2px;background:#02060a;color:var(--muted);box-shadow:inset 0 1px 2px rgba(0,0,0,.85),0 0 0 1px rgba(143,202,240,.18);font-family:var(--font-mono);font-weight:500;line-height:1;letter-spacing:0;vertical-align:middle}
+.coin-avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit;filter:saturate(.86) contrast(1.04) brightness(.94);transition:filter .18s var(--e-out)}
+.coin-avatar:has(img)::after{content:'';position:absolute;inset:2px;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(214,236,250,.18) 0%,transparent 42%,rgba(2,6,10,.3) 100%);box-shadow:inset 0 0 0 1px rgba(2,6,10,.45)}
+:is(tr:hover,.htile:hover,.prow:hover) .coin-avatar img{filter:saturate(1) contrast(1.02) brightness(1)}
 .pairs-page .pr-id{align-items:center}
