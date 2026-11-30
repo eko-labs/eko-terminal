@@ -48,10 +48,12 @@
 .rt tbody tr{cursor:pointer}
 .rt tbody tr:last-child td{border-bottom:0}
 .rt tbody tr:hover td{background:var(--hover)}
-.rt-pick{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;padding:4px 0;border:0;background:none;text-align:left;color:inherit;vertical-align:middle}
+.rt-pick{display:inline-flex;flex-direction:row;align-items:center;gap:10px;padding:4px 0;border:0;background:none;text-align:left;color:inherit;vertical-align:middle}
+.rt-meta{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .rt-sym{font:400 17px/1.1 var(--display);letter-spacing:-.03em}
-.rt-name{max-width:150px;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--faint)}
+.rt-name{max-width:170px;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--faint)}
 .rt.compact .rt-name,.rt.compact .rt-conf{display:none}
+.rt.compact .coin-avatar{width:22px!important;height:22px!important}
 .rt-top{display:flex;align-items:center;gap:7px}
 .rt-top .heat-tag{height:18px;padding:0 5px 0 4px;font-size:11px;gap:3px}
 .rt-top .heat-tag svg{width:10px;height:10px}
@@ -370,8 +372,10 @@
 @container (max-width:250px){.radar .htile-facts .htile-mc{display:none}}
 .insp-explorer{margin-left:8px;font:var(--type-meta);color:var(--ink2);text-decoration:none;white-space:nowrap}.insp-explorer:hover{color:var(--ink)}
 
-/* Fixed artwork slots keep tickers aligned while images load or fall back. */
-.coin-avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border-radius:50%;background:var(--raise);color:var(--muted);box-shadow:inset 0 0 0 1px var(--rule2);font-family:var(--font-mono);font-weight:500;line-height:1;letter-spacing:0;vertical-align:middle}
-.coin-avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
-.rt-name{padding-left:31px}
+/* Fixed artwork slots keep tickers aligned while images load or fall back.
+   A subtle phosphor halftone/dither screen harmonises bright external artwork with the dark terminal while staying legible. */
+.coin-avatar{position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border-radius:50%;background:var(--raise);color:var(--muted);box-shadow:inset 0 0 0 1px var(--rule2);font-family:var(--font-mono);font-weight:500;line-height:1;letter-spacing:0;vertical-align:middle}
+.coin-avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit;filter:saturate(.76) contrast(1.12) brightness(.9);transition:filter .18s var(--e-out)}
+.coin-avatar:has(img)::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background-image:radial-gradient(rgba(2,6,10,.58) .72px,transparent .85px),radial-gradient(circle at 50% 50%,transparent 56%,rgba(2,6,10,.42) 100%),linear-gradient(180deg,rgba(143,202,240,.14),rgba(2,6,10,.18));background-size:3px 3px,100% 100%,100% 100%;box-shadow:inset 0 0 0 1px rgba(143,202,240,.22)}
+:is(tr:hover,.htile:hover,.prow:hover) .coin-avatar img{filter:saturate(.92) contrast(1.06) brightness(.98)}
 .pairs-page .pr-id{align-items:center}
