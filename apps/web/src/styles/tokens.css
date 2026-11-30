@@ -3,27 +3,29 @@
    One warm colour exists, and it is reserved for Danger and refusals. */
 @font-face{font-family:Syne;font-weight:400;font-display:swap;src:url(/fonts/syne-regular.ttf) format('truetype')}
 @font-face{font-family:Syne;font-weight:600;font-display:swap;src:url(/fonts/syne-semibold.ttf) format('truetype')}
+@font-face{font-family:'Geist';font-weight:100 900;font-display:swap;src:url(/fonts/Geist-Variable.woff2) format('woff2')}
+@font-face{font-family:'Geist Mono';font-weight:100 900;font-display:swap;src:url(/fonts/GeistMono-Variable.woff2) format('woff2')}
 :root{
  color-scheme:dark;
  --bg:#000;--panel:#03080c;--plate:#02060a;--raise:#0c151b;--side:#000;--hover:#ffffff06;
  /* Surfaces separate by tone; --edge is the faint line a surface keeps, --rule2 is for controls. */
- --edge:#17252f;
+ --edge:#15232e;
  --ink:#e8f2f8;--ink2:#b9cad6;--muted:#94a9b8;--faint:#8599aa;
- --rule:#142029;--rule2:#223341;--rule3:#34495a;
+ --rule:#111e28;--rule2:#192a37;--rule3:#34495a;
  --accent:#8fcaf0;--lit:#d6ecfa;--off:#1a2833;
  /* Verdicts: Clear is the brand blue, Monitor is neutral ink, Danger is the one warm colour. */
  --clear:#8fcaf0;--clear-bg:#8fcaf014;--monitor:#d6ecfa;--monitor-bg:#d6ecfa0f;--danger:#f08c7e;--danger-bg:#f08c7e17;--danger-ink:#1a0806;
  /* Wallet labels: hue by who, used only on glyphs and flow bars. */
  --l-agent:#8fcaf0;--l-likely:#5d9fd3;--l-crew:#c9b8f0;--l-human:#4d6576;
  --up:#bfe4fb;--down:#4f6d82;
- --sans:"Helvetica Neue",Helvetica,Arial,sans-serif;--display:Syne,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+ --sans:Geist,"Helvetica Neue",Helvetica,Arial,sans-serif;--display:Syne,Arial,sans-serif;--mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
  --e-out:cubic-bezier(.2,.85,.1,1);--e-spring:cubic-bezier(.3,1.2,.5,1);
  --r1:2px;--r2:2px;--r3:3px;
  /* Legacy size names, now read from the type scale below. */
  --t-meta:var(--type-meta-size);--t-label:13px;--t-body:var(--type-body-size);--t-sec:var(--type-panel-size);--t-fig:var(--type-stat-size);--t-page:var(--type-page-size);
- /* Controls. --btn-edge clears 3:1 against the black ground, so a resting button reads as a control on its own;
+ /* Controls. Quiet machined edges define resting buttons; hover lifts the edge;
     --btn-sel is the chosen segment's plate, under the dither. */
- --btn-edge:#4a6576;--btn-edge-hi:#6d8798;--btn-hover:#121f29;--btn-sel:linear-gradient(180deg,#0f1d27,#0a141b);
+ --btn-edge:#263c4c;--btn-edge-hi:#41637a;--btn-hover:#121f29;--btn-sel:linear-gradient(180deg,#0f1d27,#0a141b);
  /* The phosphor dot field from the chart plates and the plan card, as a reusable layer: selected and lit controls
     carry it, faint enough that text on top keeps its contrast. --dither-ink is the dark version for light plates. */
  --dither-dots:radial-gradient(color-mix(in srgb,var(--accent) 34%,transparent) .7px,transparent .8px);

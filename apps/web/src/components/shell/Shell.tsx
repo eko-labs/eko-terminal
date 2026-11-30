@@ -95,7 +95,17 @@ export function PlanChip({ compact = false }: { compact?: boolean }) {
   </Link>;
 }
 export function LegalLine({ pageHasAnalysis = false }: { pageHasAnalysis?: boolean }) {
-  return <div className="side-legal"><p><Link to="/drops">Drops</Link> · <Link to="/settings">Settings</Link> · <Link to="/legal/terms">Legal</Link> · <Link to="/official">Official project links</Link> · <Link to="/transparency">Transparency</Link> · <Link to="/security">Security</Link></p><PolicyLinks />{!pageHasAnalysis && <><p>{BUILT_ON}</p><p>{NON_AFFILIATION}</p><p>{DYOR}</p></>}</div>;
+  return <div className="side-legal">
+    <div className="side-legal-row"><Link to="/drops">Drops</Link><span aria-hidden="true">·</span><Link to="/settings">Settings</Link></div>
+    <details className="side-legal-fold">
+      <summary>Legal</summary>
+      <div className="side-legal-body">
+        <div className="side-legal-links"><Link to="/legal/terms">Legal</Link><Link to="/official">Official project links</Link><Link to="/transparency">Transparency</Link><Link to="/security">Security</Link></div>
+        <PolicyLinks />
+        {!pageHasAnalysis && <><p>{BUILT_ON}</p><p>{NON_AFFILIATION}</p><p>{DYOR}</p></>}
+      </div>
+    </details>
+  </div>;
 }
 function Navigation({ onDone }: { onDone?: () => void }) {
   const path = usePath(), flags = useShell((s) => s.config?.flags), approvals = useShell((s) => s.approvalIds.length), views = useActiveViews();

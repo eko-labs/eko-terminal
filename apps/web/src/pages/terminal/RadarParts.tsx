@@ -56,8 +56,9 @@ export const RadarRowView = memo(function RadarRowView({ c, cols = NO_COLS, sele
   useEffect(() => { const row = el.current; if (!pulse || !row) return; row.classList.remove('pulse'); void row.offsetWidth; row.classList.add('pulse'); }, [pulse]);
   const score = c.verdictPending || c.verdict === 'pending' ? undefined : runUpScore(c);
   const riskMode = useUi((st) => st.riskMode), no = refused(c, riskMode);
+  const heat = displayHeat(c);
   return <tr ref={el} data-address={c.address} className={`h-${heatOf(c)} ${markClass(marking(c))}${selected ? ' sel' : ''}`} onClick={(e) => select(c, e.currentTarget.querySelector<HTMLButtonElement>('[data-pick]')!)}>
-    <td className="c-coin"><button data-pick className="rt-pick" aria-pressed={selected} aria-controls={selected ? 'radar-inspector' : undefined} onClick={(e) => { e.stopPropagation(); select(c, e.currentTarget); }}><CoinAvatar symbol={c.symbol.text} imageUrl={c.imageUrl} size={36} /><span className="rt-meta"><span className="rt-top"><span className="rt-sym" title={`$${c.symbol.text}`}><CoinTicker c={c} /></span><BlueChipBadge value={c.blueChip} /><HeatTag heat={displayHeat(c)} />{c.ekoScore && <ScoreMini score={c.ekoScore} />}</span><span className="rt-name"><UntrustedText value={c.name} /> · <span className="rt-pad">{launchpadLabel(c.launchpad, c.stage === 'graduated')}{c.quoteSymbol ? ` ${quotedIn(c.quoteSymbol)}` : ''}</span> · {age(c.ageSec)}</span></span></button></td>
+    <td className="c-coin"><button data-pick className="rt-pick" aria-pressed={selected} aria-controls={selected ? 'radar-inspector' : undefined} onClick={(e) => { e.stopPropagation(); select(c, e.currentTarget); }}><CoinAvatar symbol={c.symbol.text} imageUrl={c.imageUrl} size={36} /><span className="rt-meta"><span className="rt-top"><span className="rt-sym" title={`$${c.symbol.text}`}><CoinTicker c={c} /></span><BlueChipBadge value={c.blueChip} />{c.ekoScore && <ScoreMini score={c.ekoScore} />}</span><span className="rt-name">{(heat === 'hot' || heat === 'fading') && <><i className={`rt-activity ${heat}`} aria-hidden="true" /><span className="sr">{heat === 'hot' ? 'Hot' : 'Fading'} </span></>}<UntrustedText value={c.name} /> · <span className="rt-pad">{launchpadLabel(c.launchpad, c.stage === 'graduated')}{c.quoteSymbol ? ` ${quotedIn(c.quoteSymbol)}` : ''}</span> · {age(c.ageSec)}</span></span></button></td>
     <td className="c-guard"><CompactVerdictChip priceMove={c.priceMove} level={c.verdict} guard={c.guardV2} failed={c.guardRefreshFailed} pending={c.verdictPending} scanDelayed={scanDelayed} evaluatedPlaybooks={c.evaluatedPlaybooks} missing={c.missingChecks} stateLabel={stateLabel} runUp={score} historyPartial={c.historyPartial} /></td>
     {cols.map(col => { const Cell = col.cell; return <td key={col.id} className="c-place r num"><Suspense fallback={null}><Cell row={c} /></Suspense></td>; })}
     <td className="c-watch">{c.topPlaybook ? <><span className="rt-play">{playbookName(c.topPlaybook, c.verdict)}</span>{confidence !== undefined && <span className="rt-conf">{Math.round(confidence * 100)}% confidence</span>}</> : null}</td>
@@ -94,15 +95,17 @@ export function HotStrip({ coins, window, onWindowChange, selected, select, load
       const cap = marketCapOf(c);
       const ratio = activityRatio(c);
       return <button type="button" key={c.address} className={`htile ${markClass(marking(c))}${selected === c.address ? ' sel' : ''}`} aria-pressed={selected === c.address} onClick={(e) => select(c, e.currentTarget)}>
-        <span className="htile-top"><CoinAvatar symbol={c.symbol.text} imageUrl={c.imageUrl} size={34} /><span className="htile-sym" title={`$${c.symbol.text}`}><CoinTicker c={c} /></span><span className="htile-tags"><BlueChipBadge value={c.blueChip} /><HeatTag heat={heatOf(c)} /><CompactVerdictChip priceMove={c.priceMove} linked={false} level={c.verdict} stateLabel={noMatchLabel(c)} guard={c.guardV2} failed={c.guardRefreshFailed} pending={c.verdictPending} evaluatedPlaybooks={c.evaluatedPlaybooks} missing={c.missingChecks} historyPartial={c.historyPartial} /></span></span>
-        <span className="htile-spark">{c.spark8h && <Spark series={c.spark8h} height={46} />}</span>
-        <span className="htile-facts">
+        <span className="htile-top"><CoinAvatar symbol={c.symbol.text} imageUrl={c.imageUrl} size={34} /><span className="htile-sym" title={`$${c.symbol.text}`}><CoinTicker c={c} /></span><span className="htile-tags"><BlueChipBadge value={c.blueChip} /><CompactVerdictChip priceMove={c.priceMove} linked={false} level={c.verdict} stateLabel={noMatchLabel(c)} guard={c.guardV2} failed={c.guardRefreshFailed} pending={c.verdictPending} evaluatedPlaybooks={c.evaluatedPlaybooks} missing={c.missingChecks} historyPartial={c.historyPartial} /></span></span>
+        <span className="htile-mid">
+          <span className="htile-spark">{c.spark8h && <Spark series={c.spark8h} height={42} />}</span>
+          <span className="htile-move"><b className="num up">{change === undefined ? <UnavailableValue /> : <Roll value={tilePct(change)} />}</b><small>{window}</small></span>
+        </span>
+        <span className="htile-foot">
           {c.ekoScore && <span className={`htile-score score-${c.ekoScore.band}`} title={`${SCORE_TITLE} ${scoreWhy(c.ekoScore)}`}>Score<b className="num">{c.ekoScore.value}</b><small className="score-word">{EKO_SCORE_BAND_LABEL[c.ekoScore.band]}</small></span>}
           <span>Vol {window}<b className="num">{volume === undefined ? <UnavailableValue /> : usd(volume)}</b>
             {!day && <small className="htile-usual">{c.volumeBaselineUsd === undefined ? 'new coin' : `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× usual`}</small>}
           </span>
           <span className="htile-mc"><span className="lbl-long">Market cap</span><span className="lbl-short" aria-hidden="true">MC</span><b className="num">{cap === undefined ? <UnavailableValue /> : usd(cap)}</b></span>
-          <span>{window}<b className="num up">{change === undefined ? <UnavailableValue /> : <Roll value={tilePct(change)} />}</b></span>
         </span>
       </button>;
     }) : loading
