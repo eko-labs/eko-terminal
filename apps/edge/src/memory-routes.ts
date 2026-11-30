@@ -10,6 +10,26 @@ import { limiter } from './accounts.js';
 
 const iso = (sec: number | null | undefined) => sec ? new Date(sec * 1000).toISOString() : null;
 const RANK: Record<string, number> = { danger: 3, monitor: 2, info: 1, clear: 0 };
+// The levels a call row may carry (the web app's verdict levels). A first reading stored in an older word ('info') has none.
+/**
+ * A refusal's sell check as scoreboard detail (strings and numbers only), so anyone can run it again: the block it was
+ * pinned to, the route (a Pons curve or a Uniswap v4 pool), the size in wei, and what came back. Revert bytes are
+ * token-controlled: sent as bounded hex, never as text. Refusals recorded before the check was kept have none.
+ */
+function refusalDetail(raw: unknown): Record<string, string | number> {
+  let r: Record<string, unknown>;
+  try { r = typeof raw === 'string' ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { return {}; }
+  if (typeof r.block !== 'string' || !/^\d+$/.test(r.block) || typeof r.routeId !== 'string') return {};
+  const out: Record<string, string | number> = { sellCheckBlock: Number(r.block), sellCheckRoute: r.routeId.slice(0, 120) };
+  if (typeof r.method === 'string') out.sellCheckMethod = r.method.slice(0, 40);
+  if (typeof r.sizeWei === 'string' && /^\d+$/.test(r.sizeWei)) out.sellCheckSizeWei = r.sizeWei;
+  if (typeof r.reason === 'string') out.sellCheckResult = r.reason.slice(0, 40);
+  if (typeof r.exitCostPct === 'number') out.sellCheckLossPct = Math.round(r.exitCostPct * 10) / 10;
+  // Revert bytes only where the sell reverted: a sell that returned too little carries the probe's empty error slot.
+  if (r.reason === 'sell_reverted' && typeof r.revert === 'string' && /^0x[0-9a-fA-F]*$/.test(r.revert)) out.sellCheckRevert = r.revert.slice(0, 2 + 136);
+  return out;
+}
+const CALL_LEVELS = new Set(['clear', 'monitor', 'danger', 'pending']);
 const BAD = new Set(['rugged', 'honeypot', 'dumped']);
 
 /**
@@ -81,7 +101,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     if (kind === 'honeypots_refused' || kind === 'honeypots_missed') {
       const extra = kind === 'honeypots_missed' ? `AND first_level IN ('clear','info','monitor')` : '';
       const found = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%' ${extra} AND first_at < ? ORDER BY first_at DESC LIMIT ?`, before, page + 1);
-      rows = found.slice(0, page).map(l => ({ ...base(l), kind, level: 'danger', detail: { event: kind === 'honeypots_refused' ? 'sell_check_failed' : 'honeypot_found_after_first_check', firstLevel: String(l.first_level) } }));
+      rows = found.slice(0, page).map(l => ({ ...base(l), kind, level: 'danger', detail: { event: kind === 'honeypots_refused' ? 'sell_check_failed' : 'honeypot_found_after_first_check', firstLevel: String(l.first_level), ...refusalDetail(l.refusal) } }));
       cursor = found.length > page ? String(found[page - 1]!.first_at) : null;
     } else if (kind === 'calls') {
       const found = store.query<Record<string, unknown>>(`SELECT l.*, o.outcome, o.detail FROM launches l JOIN outcomes o ON o.token = l.token AND o.horizon = '24h'
@@ -89,8 +109,9 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
       rows = found.slice(0, page).map(l => {
         const first = String(l.first_level), bad = BAD.has(String(l.outcome)), d = JSON.parse(String(l.detail ?? '{}')) as Record<string, number | null>;
         const grade = first === 'danger' ? (bad ? 'hit' : 'miss') : first === 'clear' ? (bad ? 'miss' : 'hit') : 'n/a';
-        return { ...base(l), kind: 'calls' as const, level: (['clear', 'monitor', 'danger', 'info'].includes(first) ? first : 'info') as ScoreboardRow['level'], grade: grade as ScoreboardRow['grade'],
-          detail: { outcome: String(l.outcome), ...(typeof d.dropFromPeak === 'number' ? { downFromPeakPct: Math.round(d.dropFromPeak * 1000) / 10 } : {}) } };
+        return { ...base(l), kind: 'calls' as const, ...(CALL_LEVELS.has(first) ? { level: first as NonNullable<ScoreboardRow['level']> } : {}), grade: grade as ScoreboardRow['grade'],
+          detail: { outcome: String(l.outcome), ...(typeof d.dropFromPeak === 'number' ? { downFromPeakPct: Math.round(d.dropFromPeak * 1000) / 10 } : {}),
+            ...(typeof d.insidersSoldFirstHour === 'number' ? { insidersSoldPct: Math.round(d.insidersSoldFirstHour * 100) } : {}) } };
       });
       cursor = found.length > page ? String(found[page - 1]!.first_at) : null;
     } else if (kind === 'cohort') {

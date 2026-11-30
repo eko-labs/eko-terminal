@@ -3,6 +3,7 @@ import profiles from "../../../web/src/mocks/demo/radar-profiles.json";
 import ekoMark from "../assets/eko-mark.svg";
 import "./eko-dashboard.css";
 import { CHAIN_NAME } from "../chain";
+import { blockLabel, useRadarPreview, type PreviewCoin } from "../lib/liveRadar";
 
 export const radarProfiles = profiles;
 export type RadarProfile = (typeof profiles)[number];
@@ -38,6 +39,8 @@ export function Sparkline({
     </svg>
   );
 }
+const SAMPLE_HOT = ["YOLK", "GHOST", "ORBIT"];
+const exitText = (p: PreviewCoin) => (p.exit1k === null ? "Blocked" : `${p.exit1k < 10 ? p.exit1k.toFixed(1) : Math.round(p.exit1k)}%`);
 export function Verdict({ value }: { value: string }) {
   return (
     <span className={`ed-verdict ed-${value}`}>
@@ -72,9 +75,6 @@ const sections = [
     ],
   },
 ];
-const hot = ["YOLK", "GHOST", "ORBIT"].map(
-  (symbol) => profiles.find((p) => p.symbol === symbol)!,
-);
 const percent = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(1)}%`;
 function Bars({ warm = false }: { warm?: boolean }) {
   return (
@@ -89,8 +89,8 @@ function Bars({ warm = false }: { warm?: boolean }) {
   );
 }
 
-/** A scoped presentation of the imported Radar, using its exact frozen demo profiles.
- * Links open the original application; this component never connects a wallet or executes a trade. */
+/** A scoped presentation of the Radar: the live feed with its chain block when the edge answers, else the frozen demo
+ * profiles, labelled as a sample. Links open the application; this component never connects a wallet or trades. */
 export default function EkoDashboard({
   x,
   y,
@@ -112,7 +112,8 @@ export default function EkoDashboard({
   revealDelay?: number;
   className?: string;
 }) {
-  const rows = profiles;
+  const view = useRadarPreview(), rows = view.coins;
+  const hot = view.live ? rows.slice(0, 3) : SAMPLE_HOT.map((symbol) => rows.find((p) => p.symbol === symbol)!);
   return (
     <motion.div
       className={`absolute overflow-hidden ${className}`}
@@ -142,8 +143,9 @@ export default function EkoDashboard({
           <span>
             TERMINAL <i>/</i> RADAR
           </span>
-          <small>
-            <b>●</b> SAMPLE DATA <i>|</i> BLOCK 4,663,000
+          <small className={view.live ? "ed-live" : undefined}>
+            <b>●</b> {view.live ? "LIVE" : "SAMPLE DATA"}
+            {view.block !== null && <> <i>|</i> BLOCK {blockLabel(view.block)}</>}
           </small>
         </div>
         <aside className="ed-side">
@@ -188,12 +190,9 @@ export default function EkoDashboard({
             </div>
             <dl>
               {[
-                ["1,204", "Scanned today"],
-                ["37", "Honeypots refused"],
-                [
-                  String(profiles.filter((p) => p.verdict === "danger").length),
-                  "Danger now",
-                ],
+                [blockLabel(view.scannedToday), "Scanned today"],
+                [blockLabel(view.honeypotsRefused), "Honeypots refused"],
+                [blockLabel(view.dangerNow), "Danger now"],
               ].map(([value, label], i) => (
                 <div key={label}>
                   <dd>{value}</dd>
@@ -203,7 +202,7 @@ export default function EkoDashboard({
               ))}
             </dl>
           </div>
-          <a
+          {!view.live && <a
             href={`/coin/${profiles.find((p) => p.symbol === "EKOX")!.address}`}
             className="ed-alert"
           >
@@ -212,7 +211,7 @@ export default function EkoDashboard({
               fee-trap pool.
             </span>
             <span>See the evidence ↗</span>
-          </a>
+          </a>}
           <div className="ed-section-title">
             <span>01 / HOT RIGHT NOW</span>
             <small>
@@ -235,14 +234,14 @@ export default function EkoDashboard({
                 <div className="ed-hotstats">
                   <span>
                     <small>
-                      SIGNAL <em>Beta</em>
+                      {view.live ? "SCORE" : <>SIGNAL <em>Beta</em></>}
                     </small>
-                    {p.composite}
+                    {p.score ?? "—"}
                     <em>/100</em>
                   </span>
                   <span>
-                    <small>AGENTS</small>
-                    {Math.round((p.flow.agent + p.flow.likely) * 100)}%
+                    <small>{view.live ? "BUYS 1H" : "AGENTS"}</small>
+                    {p.flowPct === null ? "—" : `${p.flowPct}%`}
                   </span>
                   <span>
                     <small>1H</small>
@@ -255,10 +254,10 @@ export default function EkoDashboard({
           <div className="ed-section-title ed-table-title">
             <span>02 / ALL COINS</span>
             <small>
-              {rows.length} of {profiles.length}
+              {Math.min(rows.length, 8)} of {blockLabel(view.total)}
             </small>
             <i />
-            <small>● Sample snapshot</small>
+            <small>{view.live ? `● Live · block ${blockLabel(view.block ?? 0)}` : "● Sample snapshot"}</small>
           </div>
           <div className="ed-filters">
             {["All", "No flags", "Monitor", "Danger"].map((f) => (
@@ -278,10 +277,10 @@ export default function EkoDashboard({
                   "Coin",
                   "Guard",
                   "Watch for",
-                  "Signal",
+                  view.live ? "Score" : "Signal",
                   "1h",
                   "Last 8h",
-                  "Who’s buying",
+                  view.live ? "Buys 1h" : "Who’s buying",
                   "Exit at $1k",
                 ].map((label) => (
                   <th key={label}>{label}</th>
@@ -301,9 +300,9 @@ export default function EkoDashboard({
                     <Verdict value={p.verdict} />
                   </td>
                   <td>
-                    {p.matches[0]?.id.replaceAll("_", " ") || "Nothing matched"}
+                    {p.watchFor ?? "Nothing matched"}
                   </td>
-                  <td>{p.composite}</td>
+                  <td>{p.score ?? "—"}</td>
                   <td className={p.change1h < 0 ? "down" : ""}>
                     {percent(p.change1h)}
                   </td>
@@ -314,15 +313,15 @@ export default function EkoDashboard({
                     <span className="ed-flow">
                       <i
                         style={{
-                          width: `${(p.flow.agent + p.flow.likely) * 100}%`,
+                          width: `${p.flowPct ?? 0}%`,
                         }}
                       />
                     </span>
-                    {Math.round((p.flow.agent + p.flow.likely) * 100)}%{" "}
-                    <small>Beta</small>
+                    {p.flowPct === null ? "—" : `${p.flowPct}%`}
+                    {!view.live && <>{" "}<small>Beta</small></>}
                   </td>
                   <td>
-                    {p.exit["1000"] === null ? "Blocked" : `${p.exit["1000"]}%`}
+                    {exitText(p)}
                   </td>
                 </tr>
               ))}

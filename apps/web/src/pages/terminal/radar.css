@@ -352,3 +352,20 @@
 .rt-score-mini{display:none;align-items:baseline;gap:4px;flex:none;font:var(--type-label);font-size:10px;letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--band);white-space:nowrap}
 .rt-score-mini b{font:500 13px var(--sans);letter-spacing:0;color:var(--ink)}
 @container(max-width:600px){.rt-score-mini{display:inline-flex}}
+
+/* A hot card never spills past its edge, however narrow the page or the open coin panel leaves it.
+   Tags: the guard's verdict comes first; a heat tag that does not fit wraps onto a hidden second line, and a verdict
+   that still does not fit ends in an ellipsis. */
+.radar .htile-tags{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;height:24px;row-gap:24px}
+.radar .htile-tags>:is(.verdict,.guard-chip){order:-1;min-width:0}
+.radar .htile-tags .verdict{display:block;overflow:hidden;text-overflow:ellipsis;line-height:22px}
+.radar .htile-tags .verdict svg{display:inline-block;margin-right:6px;vertical-align:-1px}
+/* Figures: the market cap label shortens to MC, and on the narrowest cards the market cap gives its room to the
+   other three (it stays in the coin panel and the table). */
+.radar .htile-mc .lbl-short{display:none}
+@container (max-width:340px){
+ .radar .htile-mc .lbl-long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .radar .htile-mc .lbl-short{display:inline}
+}
+@container (max-width:250px){.radar .htile-facts .htile-mc{display:none}}
+.insp-explorer{margin-left:8px;font:var(--type-meta);color:var(--ink2);text-decoration:none;white-space:nowrap}.insp-explorer:hover{color:var(--ink)}

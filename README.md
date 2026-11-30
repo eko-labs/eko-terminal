@@ -16,9 +16,10 @@ launch gets a buy-then-sell simulation against its real bonding curve or pool, a
 deployer can still change, and a verdict (**Clear**, **Monitor** or **Danger**) with a receipt of what was checked, at
 which block.
 
-Live at [ekoterminal.com](https://ekoterminal.com) on Robinhood Chain (4663), native ETH. It follows Pons launches: their
-bonding curve, then the Uniswap v4 pool with the Pons hook. The same code can also run for Elysium (99901, native HYPE,
-Montra and the other Elysium launchpads); that deployment is paused.
+Live at [ekoterminal.com](https://ekoterminal.com) on Robinhood Chain (4663), native ETH. It scans Pons, Pangea and
+long.xyz launches on their bonding curves and Uniswap v4 pools (trading routes supported native-ETH Pons curves and
+Pons-linked v4 pools). The same code can also run for Elysium (99901, native HYPE, Montra and the other Elysium
+launchpads); that deployment is paused.
 
 > Not financial advice. A verdict describes buyer risk at one block; it is not a recommendation to buy.
 

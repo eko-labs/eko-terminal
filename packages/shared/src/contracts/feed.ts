@@ -17,6 +17,8 @@ export const CoinSummarySchema = z.object({
   // TODO(spec): additive. The quote token's ticker for a coin quoted in a token (CoinCard identity.quoteSymbol).
   quoteSymbol: CoinCardSchema.shape.identity.shape.quoteSymbol,
   stage: z.enum(['curve', 'graduated']),
+  // TODO(spec): additive (2026-11-29). The Uniswap v4 pool the coin trades in (its PoolId), once it has one: absent on a bonding curve.
+  pool: z.object({ dex: z.literal('uniswap_v4'), id: z.string().regex(/^0x[0-9a-fA-F]{64}$/) }).optional(),
   curvePct: z.number().optional(),
   /** Elysium: percent of the way to the graduation line (Montra's, or the same line in market cap elsewhere). */
   graduationPct: z.number().min(0).max(100).optional(),

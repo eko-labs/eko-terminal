@@ -14,7 +14,7 @@ const DESIGN_HEIGHT = 935
 const MOBILE_DESIGN_WIDTH = 420
 
 const navLinks = ['Discover', 'Senses', 'Harness', 'Terminal', 'Docs', 'Whitepaper']
-const navTargets: Record<string, string> = { Discover: '#discover', Senses: '#senses', Harness: '#harness', Terminal: '/radar', Docs: '/site/docs.html', Whitepaper: '/site/whitepaper.html' }
+const navTargets: Record<string, string> = { Discover: '#discover', Senses: '#senses', Harness: '#harness', Terminal: '/radar', Docs: '/docs', Whitepaper: '/whitepaper' }
 
 function MobileNavLink({ label, onSelect }: { label: string; onSelect: () => void }) {
   const [hovering, setHovering] = useState(false)
@@ -302,7 +302,7 @@ function MobileHero() {
             lines={[
               pick({
                 elysium: 'A trench terminal for Elysium. Every new Montra launch, checked for scam playbooks.',
-                robinhood: 'A trench terminal for Robinhood Chain. Every new Pons launch and Uniswap pool, scanned for scam playbooks.',
+                robinhood: 'A trench terminal for Robinhood Chain. Every new Pons, Pangea and long.xyz coin, scanned for scam playbooks.',
               }),
             ]}
             isInView={true}
@@ -539,7 +539,7 @@ export default function Hero() {
           lines={[
             ...pick({
               elysium: ['A trench terminal for Elysium.', 'Every new Montra launch,'],
-              robinhood: ['A trench terminal for Robinhood Chain.', 'Every new Pons launch and Uniswap pool,'],
+              robinhood: ['A trench terminal for Robinhood Chain.', 'Every new Pons, Pangea and long.xyz coin,'],
             }),
             'scanned for scam playbooks.',
           ]}

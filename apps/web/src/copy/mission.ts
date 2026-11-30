@@ -44,9 +44,33 @@ export const AGENT_LIVE = {
   liveNote: 'Every call this agent makes with its key, as it happens. Private to you.',
   none: 'No calls yet. Start the agent and its calls show up here as they happen.',
   today: 'Today',
+  workingOn: 'Coins the agent is working on',
+  pause: 'Pause', resume: 'Resume', pausedHere: 'Paused. New calls wait here', pausedLook: 'Paused while you look',
+  newCalls: (n: number) => `${n} new call${n === 1 ? '' : 's'}`, showNew: 'Show them',
+  inspect: 'Call details', close: 'Close', openCoin: 'Open coin page', onThisCoin: 'This agent on this coin',
+  why: 'Why', order: 'Order', note: 'Agent note', error: 'Error', coin: 'The coin now', when: 'When', took: 'Took',
+  keys: '↑ ↓ step through calls · Esc closes', noCoin: 'This call was not about one coin.',
+  side: 'Side', size: 'Size', amountIn: 'Amount in', minOut: 'Minimum out', approvals: 'Approvals first',
+  mcap: 'Market cap', liquidity: 'Liquidity', change1h: '1h', exit1k: 'Exit at $1K', ageLabel: 'Age',
+  clickHint: 'Click a call to inspect it. The feed pauses while you look.',
   calls: 'Calls', checks: 'Checks', allowed: 'Allowed', denied: 'Blocked', needsApproval: 'Sent to you', prepared: 'Trades prepared', notes: 'Notes',
   score: (value: number, band: string) => `Score ${value} · ${band}`,
   unavailable: 'Live activity isn’t available on this server yet.',
+};
+/** The agent page (Mission Control → one agent): its head figures, sections and side panel. */
+export const AGENT_PAGE = {
+  checks24h: 'Checks · 24h', blocked: 'Blocked', moneyAtWork: 'Money at work',
+  blockedShare: (pct: number) => `${pct}% of checks`, today: (pnl: string) => `${pnl} today`,
+  hourlyLabel: 'Checks per hour, last 24 hours',
+  blocked24h: (pct: number) => `Blocked · ${pct}%`, blockedHourlyLabel: 'Blocked checks per hour, last 24 hours',
+  pnlLabel: 'Profit and loss, last 30 days',
+  live: 'Live', decisions: 'Decisions', decisionsNote: 'Every check and order, newest first. Open one for its reasons.',
+  guard: 'Guard', editLimits: 'Edit limits', seeLimits: 'See limits', approvalLimit: 'Approval above',
+  ruleLabels: {
+    blockPlaybookLevel: 'Verdict blocked it', minLiquidityUsd: 'Pool too thin', maxRoundTripCostPct: 'Exit cost too high',
+    approvalAboveUsd: 'Over the approval limit', approvalAboveUsdNewCoins: 'Over the limit on a new coin', maxPositionUsd: 'Order too large',
+    maxPositionPct: 'Position too large', maxDailyLossUsd: 'Daily loss limit reached', maxLeverage: 'Leverage too high',
+  } as Record<string, string>,
 };
 export const PLATFORM_COPY = {
   claude_connector: ['Claude Desktop and claude.ai', 'Custom connector. You sign in with OAuth; there’s no key to copy.'],

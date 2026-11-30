@@ -7,11 +7,11 @@ export type Guide = { id: string; label: string; intro: string; sections: Sectio
 const launchpad = pick({ elysium: "Montra", robinhood: "Pons" });
 const coverage = pick({
   elysium: "The terminal follows supported Elysium launches and their Uniswap v4 pools.",
-  robinhood: "The terminal follows native-ETH Pons launches on Robinhood Chain, first on their bonding curves and then in their Pons-linked Uniswap v4 pools. It skips Pons launches quoted in USDG or other tokens.",
+  robinhood: "The terminal follows Pons, Pangea and long.xyz launches on Robinhood Chain, on their bonding curves and in their Uniswap v4 pools. In-app trading routes supported native-ETH Pons curves and Pons-linked Uniswap v4 pools; pools using unsupported hooks are scanned and scored without preparing trades through them.",
 });
 const routes = pick({
   elysium: "Supported trades use Uniswap v4 and native HYPE.",
-  robinhood: "Supported trades use native ETH. EKO routes to the coin’s Pons curve before graduation and to Uniswap v4 after graduation. It declines curve buys that would complete the curve and waits for the pool when the curve closes.",
+  robinhood: "Supported trades use native ETH. EKO routes to the coin’s Pons curve before graduation and to Uniswap v4 after graduation. It declines curve buys that would complete the curve, waits for the pool when the curve closes, and declines to prepare swaps on pools running an unsupported hook.",
 });
 const launchSnipers = pick({ elysium: "10", robinhood: "35" });
 
@@ -35,9 +35,10 @@ export const guides: Guide[] = [
       { id: "verdicts", title: "Read the verdict", paragraphs: [
         "No flags (clear) means the checks found no Monitor or Danger match. Informational findings can still appear. Monitor flags a reason to look closer. Danger means at least one higher-severity rule matched. Pending means the check is incomplete, for example when the simulation is unavailable or the launch fee window is still active. A Danger finding takes precedence over Pending.",
       ] },
-      { id: "exit-cost", title: "Exit cost and fees", paragraphs: [
-        "EKO simulates buying a coin and selling the resulting tokens on the same route at a recent block. Exit cost is the share of the input lost on that round trip, before network gas. EKO targets about $1,000 when it has a native-asset price. Check availability before interpreting the number.",
-      ] },
+      { id: "exit-cost", title: "Exit cost, sell checks and playbooks", paragraphs: [
+        "EKO simulates buying a coin and selling the resulting tokens on the same route at a recent block via read-only eth_call. Exit cost is the share of the input lost on that round trip, before network gas. EKO targets about $1,000 when it has a native-asset price. Check availability before interpreting the number.",
+        "Each verdict is produced by deterministic rules in the public repository (honeypot sell failure, fee/tax traps, top-heavy holder concentration, launch snipers, early deployer selling, curve run-up, unconfirmed liquidity locks, and untrusted token-name bait). Every new honeypot refusal records the block number, venue, trade size and outcome on the Scoreboard so anyone can replay the same eth_call at that block.",
+      ], links: [{ label: "View the Scoreboard", href: "/scoreboard" }] },
       { id: "supply", title: "Supply and wallet activity", paragraphs: [
         `EKO uses transfers and trade events to estimate holder balances and identify wallets that bought within ${launchSnipers} blocks of launch. A launch-sniper label describes timing. Wallet activity does not establish a person’s identity or whether a bot made the trade. The agent, crew and human flow split is unavailable.`,
       ] },

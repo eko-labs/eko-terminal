@@ -4,7 +4,8 @@ import { ScoreboardResponseSchema, type ScoreboardKind, type ScoreboardResponse,
 import { fetchParsed } from '../../lib/api';
 import { Link } from '../../lib/Link';
 import { DYOR } from '../../copy';
-import { availabilityMessage, collapsePendingCalls, counterText, gradeText, NOT_CHECKED, receiptPath, recordTime, RECORD_NOT_STARTED, rowAnchor, safePostMortem, SCOREBOARD_TABS, shortCoin } from './scoreboardModel';
+import { availabilityMessage, collapsePendingCalls, counterText, gradeText, NOT_CHECKED, outcomeText, receiptPath, recordTime, RECORD_NOT_STARTED, refusalCheck, rowAnchor, safePostMortem, SCOREBOARD_TABS, SELL_CHECK_SOURCE, shortCoin } from './scoreboardModel';
+import { explorerAddress, explorerBlock, explorerTx } from '../../lib/coinLinks';
 import { GradeOutcomesPanel } from './GradeOutcomes';
 import './trust.css';
 
@@ -59,16 +60,25 @@ export function RecordRows({ rows }: { rows: ScoreboardRow[] }) {
     const original = rows.find(prior => prior.id === row.detail.correctionOf || prior.detail.revisionId === row.detail.correctionOf);
     const corrections = rows.filter(next => next.detail.correctionOf === row.id || (row.detail.revisionId !== undefined && next.detail.correctionOf === row.detail.revisionId));
     return <li key={row.id} id={rowAnchor(row.id)}><div className="scoreboard-record-head"><time dateTime={row.ts}>{recordTime(row.ts)}</time>{row.coin && <Link to={`/coin/${row.coin}`} title={row.coin}>{shortCoin(row.coin)}</Link>}
-      {row.level && <><b>{row.level === 'clear' ? 'no flags' : row.level}</b><RatingPriceFact move={{downFromPeakPct:typeof row.detail.downFromPeakPct==='number' ? row.detail.downFromPeakPct : undefined,downSinceRatedPct:typeof row.detail.downSinceRatedPct==='number' ? row.detail.downSinceRatedPct : undefined}}/></>}{row.kind === 'calls' && <span>Grade: {gradeText(row)}</span>}{row.coin && collapsed.earlier.get(row.coin) ? <span className="muted">+{collapsed.earlier.get(row.coin)} earlier ungraded {collapsed.earlier.get(row.coin) === 1 ? 'call' : 'calls'}</span> : null}</div>
-      {typeof row.detail.event === 'string' && <p>{row.detail.event.replaceAll('_', ' ')}</p>}
+      {row.level && <><b>{row.level === 'clear' ? 'no flags' : row.level}</b><RatingPriceFact move={{downFromPeakPct:typeof row.detail.downFromPeakPct==='number' ? row.detail.downFromPeakPct : undefined,downSinceRatedPct:typeof row.detail.downSinceRatedPct==='number' ? row.detail.downSinceRatedPct : undefined}}/></>}{row.kind === 'calls' && outcomeText(row) && <span>{outcomeText(row)}</span>}{row.kind === 'calls' && <span>Grade: {gradeText(row)}</span>}{row.coin && collapsed.earlier.get(row.coin) ? <span className="muted">+{collapsed.earlier.get(row.coin)} earlier ungraded {collapsed.earlier.get(row.coin) === 1 ? 'call' : 'calls'}</span> : null}</div>
+      {row.kind === 'honeypots_refused' || row.kind === 'honeypots_missed' ? <SellCheck row={row} /> : typeof row.detail.event === 'string' && <p>{row.detail.event.replaceAll('_', ' ')}</p>}
       {row.detail.counterEffect === 'retracted' && <p>Retracted from the counter: source block changed.</p>}
       <div className="scoreboard-links">{row.receiptId && <Link to={receiptPath(row.receiptId)}>{row.detail.correctionOf ? 'Correction receipt' : 'Original receipt'}</Link>}
         {typeof row.detail.correctionOf === 'string' && (original?.receiptId ? <Link to={receiptPath(original.receiptId)}>Original receipt</Link> : <span>Original record: {row.detail.correctionOf}</span>)}
         {corrections.map(next => next.receiptId ? <Link key={next.id} to={receiptPath(next.receiptId)}>Correction receipt</Link> : <a key={next.id} href={`#${rowAnchor(next.id)}`}>Correction record</a>)}
         {safePostMortem(row.detail.postMortemUrl) ? <Link to={row.detail.postMortemUrl}>Read the post-mortem</Link> : row.kind === 'honeypots_missed' && <span>Post-mortem pending</span>}
-        {row.txHash && /^0x[0-9a-fA-F]{64}$/.test(row.txHash) && <a href={`https://elysium.kinetiq.xyz/explorer/tx/${row.txHash}`} target="_blank" rel="noopener noreferrer">Transaction ↗</a>}
+        {row.txHash && explorerTx(row.txHash) && <a href={explorerTx(row.txHash)!} target="_blank" rel="noopener noreferrer">Transaction ↗</a>}
       </div></li>;
   })}</ol>;
+}
+/** The sell check behind a refusal: the block it was pinned to, the route, what came back. Anyone can run it again. */
+function SellCheck({ row }: { row: ScoreboardRow }) {
+  const check = refusalCheck(row);
+  if (!check) return <p className="muted">Sell check failed. Recorded before EKO kept each refusal's sell check.</p>;
+  const block = explorerBlock(check.block), route = check.routeAddress ? explorerAddress(check.routeAddress) : null;
+  return <p className="scoreboard-evidence">Sell check at block {block ? <a href={block} target="_blank" rel="noopener noreferrer" className="num">{check.block.toLocaleString('en-US')}</a> : <span className="num">{check.block.toLocaleString('en-US')}</span>}
+    {' '}on the {route ? <a href={route} target="_blank" rel="noopener noreferrer">{check.route}</a> : <span className="num">{check.route}</span>}: {check.result}.
+    {check.revert && <> Revert data <code className="num">{check.revert}</code>.</>}</p>;
 }
 export function CohortRows({ rows }: { rows: ScoreboardRow[] }) {
   return <div className="scoreboard-cohorts">{rows.map(row => {
@@ -96,7 +106,8 @@ export default function Scoreboard() {
     <nav className="scoreboard-tabs" aria-label="Scoreboard records">{SCOREBOARD_TABS.map(([value, label]) => <button className="btn" key={value} aria-pressed={kind === value} onClick={() => setKind(value)}>{label}</button>)}</nav>
     <section className="panel"><div className="panel-head"><h2>{SCOREBOARD_TABS.find(([value]) => value === kind)![1]}</h2></div><div className="panel-body">
       {kind === 'honeypots_missed' ? <p>Misses and their post-mortems are listed first, above.</p> : selected.error ? <p role="alert">This record is unavailable. Refresh to retry.</p> : !data ? <p role="status">Loading record…</p> : <><p>{availabilityMessage(data.availability[availabilityKey])}</p>
-        {kind === 'calls' && <p>{availabilityMessage(data.availability.forecasts)}</p>}
+        {(kind === 'honeypots_refused') && <p className="muted">Each refusal lists its sell check: a buy-then-sell round trip in one eth_call, pinned to that block. Its <a href={SELL_CHECK_SOURCE} target="_blank" rel="noopener noreferrer">code is public</a>, so anyone can run it again at the same block.</p>}
+        {kind === 'calls' && data.availability.forecasts.status !== 'observed' && <p className="muted">Forecast grades are not published yet; the calls below are graded on what each coin did in the 24 hours after it.</p>}
         {!data.rows.length && <p>No accepted records to show.</p>}{kind === 'cohort' ? <CohortRows rows={data.rows} /> : <RecordRows rows={data.rows} />}
         {data.cursor && <button className="btn" disabled={selected.busy} onClick={() => void selected.more()}>Load more records</button>}</>}
     </div></section>

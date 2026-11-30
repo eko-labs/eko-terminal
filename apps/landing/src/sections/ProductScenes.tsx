@@ -1,6 +1,8 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { motion, useInView, useReducedMotion } from "framer-motion";
 import { radarProfiles, Sparkline, Verdict } from "./EkoDashboard";
+import { CHAIN_NAME } from "../chain";
+import { blockLabel, pickThree, useRadarPreview } from "../lib/liveRadar";
 import ekoMark from "../assets/eko-mark.svg";
 import "./product-scenes.css";
 
@@ -128,11 +130,25 @@ function Feature({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function formatUsdCompact(n: number | null): { value: string; unit: string } {
+  if (n === null || !Number.isFinite(n)) return { value: "—", unit: "" };
+  if (n >= 1_000_000) return { value: `$${(n / 1_000_000).toFixed(1)}`, unit: "M" };
+  if (n >= 1_000) return { value: `$${Math.round(n / 1_000)}`, unit: "K" };
+  return { value: `$${Math.round(n)}`, unit: "" };
+}
+
 export function Senses() {
-  const [symbol, setSymbol] = useState("GHOST"),
+  const view = useRadarPreview(), choices = pickThree(view.coins, view.live);
+  const [address, setAddress] = useState<string | null>(null),
     [depth, setDepth] = useState("Liquidity"),
     [context, setContext] = useState("Context");
-  const coin = radarProfiles.find((p) => p.symbol === symbol)!;
+  const coin = choices.find((p) => p.address === address) ?? choices[0];
+  const sampleCoin = !view.live ? radarProfiles.find((p) => p.symbol === coin.symbol) : undefined;
+  const liq = formatUsdCompact(coin.liquidityUsd);
+  const waveValues = (() => {
+    const min = Math.min(...coin.series), range = Math.max(...coin.series) - min || 1;
+    return coin.series.map((v) => ((v - min) / range) * 100);
+  })();
   return (
     <Scene
       id="senses"
@@ -146,7 +162,11 @@ export function Senses() {
         </>
       }
       description="Follow the participants, read the liquidity, and understand the reasons behind a signal."
-      footnote="Illustrative cards use the imported terminal’s frozen sample data. Signal and wallet classifications are beta; they do not establish certainty."
+      footnote={
+        view.live
+          ? `Live readings from EKO Radar on ${CHAIN_NAME}${view.block !== null ? ` at block ${blockLabel(view.block)}` : ""}. Verdicts describe risk at one block; they do not establish certainty.`
+          : "Illustrative cards use the imported terminal’s frozen sample data. Signal and wallet classifications are beta; they do not establish certainty."
+      }
     >
       <div className="ps-senses-grid">
         <motion.article
@@ -154,49 +174,60 @@ export function Senses() {
           transition={{ duration: 0.7 }}
           className="ps-glass ps-sense-card ps-flow-card"
         >
-          <WindowBar title="Wallet activity" />
+          <WindowBar title={view.live ? "Trading flow" : "Wallet activity"} badge={view.live ? "Live" : "Sample"} />
           <p className="ps-card-description">
             A market moves. Start with who is moving it.
           </p>
           <div
             className="ps-pills"
             role="group"
-            aria-label="Wallet sample token"
+            aria-label={view.live ? "Inspect a live token" : "Wallet sample token"}
           >
-            {["GHOST", "ORBIT", "FROG"].map((s) => (
+            {choices.map((c) => (
               <button
                 type="button"
-                key={s}
-                aria-pressed={symbol === s}
-                onClick={() => setSymbol(s)}
+                key={c.address}
+                aria-pressed={coin.address === c.address}
+                onClick={() => setAddress(c.address)}
               >
-                ${s}
+                ${c.symbol}
               </button>
             ))}
           </div>
-          <Wave values={coin.series} />
+          <Wave values={waveValues} />
           <div className="ps-flow-total">
             <strong>
-              {Math.round((coin.flow.agent + coin.flow.likely) * 100)}
-              <small>%</small>
+              {coin.flowPct === null ? "—" : coin.flowPct}
+              {coin.flowPct !== null && <small>%</small>}
             </strong>
             <span>
-              Agent-labelled activity
-              <small>1h window · Beta classification</small>
+              {view.live ? "Buy share of 1h flow" : "Agent-labelled activity"}
+              <small>{view.live ? "1h window · Live on-chain trades" : "1h window · Beta classification"}</small>
             </span>
           </div>
-          <div className="ps-participants">
-            <div>
-              <i style={{ width: `${coin.flow.agent * 100}%` }} />
-              <i style={{ width: `${coin.flow.likely * 100}%` }} />
-              <i style={{ width: `${coin.flow.crew * 100}%` }} />
-              <i style={{ width: `${coin.flow.human * 100}%` }} />
+          {view.live ? (
+            <div className="ps-participants">
+              <div>
+                <i style={{ width: `${coin.flowPct ?? 0}%` }} />
+                <i style={{ width: `${coin.flowPct === null ? 0 : 100 - coin.flowPct}%` }} />
+              </div>
+              <span>Buys</span>
+              <span>Sells</span>
             </div>
-            <span>Declared</span>
-            <span>Likely</span>
-            <span>Crew</span>
-            <span>Human</span>
-          </div>
+          ) : sampleCoin && (
+            <div className="ps-participants">
+              <div>
+                <i style={{ width: `${sampleCoin.flow.agent * 100}%` }} />
+                <i style={{ width: `${sampleCoin.flow.likely * 100}%` }} />
+                <i style={{ width: `${sampleCoin.flow.crew * 100}%` }} />
+                <i style={{ width: `${sampleCoin.flow.human * 100}%` }} />
+              </div>
+              <span>Declared</span>
+              <span>Likely</span>
+              <span>Crew</span>
+              <span>Human</span>
+            </div>
+          )}
           <div className="ps-card-bottom">
             <Orb small />
             <span>Participation gives the move context.</span>
@@ -210,7 +241,7 @@ export function Senses() {
           transition={{ duration: 0.7, delay: 0.12 }}
           className="ps-glass ps-sense-card ps-depth-card"
         >
-          <WindowBar title="Market depth" />
+          <WindowBar title="Market depth" badge={view.live ? "Live" : "Sample"} />
           <p className="ps-card-description">
             Look beneath the chart, then model the way out.
           </p>
@@ -240,10 +271,10 @@ export function Senses() {
             {depth === "Liquidity" ? (
               <>
                 <strong>
-                  ${(coin.liquidity / 1000).toFixed(0)}
-                  <small>K</small>
+                  {liq.value}
+                  {liq.unit && <small>{liq.unit}</small>}
                 </strong>
-                <span className="ps-muted">Sample liquidity</span>
+                <span className="ps-muted">{view.live ? "Observed liquidity" : "Sample liquidity"}</span>
                 <svg
                   className="ps-depth-chart"
                   viewBox="0 0 300 110"
@@ -263,15 +294,37 @@ export function Senses() {
                   />
                 </svg>
               </>
-            ) : (
+            ) : view.live ? (
+              <div className="ps-exit-table">
+                <div>
+                  <span>$1,000 round-trip</span>
+                  <b>
+                    {coin.exit1k === null
+                      ? "Blocked"
+                      : `${coin.exit1k < 10 ? coin.exit1k.toFixed(1) : Math.round(coin.exit1k)}%`}
+                  </b>
+                </div>
+                <div>
+                  <span>1h price move</span>
+                  <b>
+                    {coin.change1h > 0 ? "+" : ""}
+                    {coin.change1h.toFixed(1)}%
+                  </b>
+                </div>
+                <div>
+                  <span>Liquidity</span>
+                  <b>{liq.value}{liq.unit}</b>
+                </div>
+              </div>
+            ) : sampleCoin && (
               <div className="ps-exit-table">
                 {(["100", "1000", "10000"] as const).map((size) => (
                   <div key={size}>
                     <span>${Number(size).toLocaleString()}</span>
                     <b>
-                      {coin.exit[size] === null
+                      {sampleCoin.exit[size] === null
                         ? "Blocked"
-                        : `${coin.exit[size]}%`}
+                        : `${sampleCoin.exit[size]}%`}
                     </b>
                   </div>
                 ))}
@@ -294,7 +347,7 @@ export function Senses() {
           transition={{ duration: 0.7, delay: 0.24 }}
           className="ps-glass ps-sense-card ps-context-card"
         >
-          <WindowBar title="Signal context" badge="Beta" />
+          <WindowBar title="Signal context" badge={view.live ? "Live" : "Beta"} />
           <p className="ps-card-description">
             A reading is useful when you can inspect its reasons.
           </p>
@@ -318,7 +371,7 @@ export function Senses() {
             <Orb small />
             <span>
               ${coin.symbol}
-              <b>{coin.composite} / 100</b>
+              <b>{coin.score ?? "—"} / 100</b>
             </span>
             <Verdict value={coin.verdict} />
           </div>
@@ -332,8 +385,9 @@ export function Senses() {
             <p>
               {context === "Context"
                 ? coin.summary
-                : coin.matches[0]?.history ||
-                  "No risk pattern matched in this sample."}
+                : coin.watchFor
+                  ? `Top matched playbook: ${coin.watchFor}. Open the coin page to inspect the block-stamped sell check and holder data.`
+                  : "No scam playbook matched at the latest reading."}
             </p>
             <div className="ps-evidence-lines">
               <span>
@@ -363,7 +417,7 @@ export function Senses() {
             href={`/coin/${coin.address}`}
             className="ps-card-bottom ps-card-link"
           >
-            <span>Read the sample evidence</span>
+            <span>{view.live ? "Read the live evidence" : "Read the evidence"}</span>
             <span>↗</span>
           </a>
         </motion.article>

@@ -117,4 +117,27 @@ describe('Scoreboard and receipt UI', () => {
     expect(css).toContain('overflow-wrap: anywhere');
     expect(css).toContain('min-height: 44px');
   });
+  it('says what became of a call and shows the sell check behind a refusal', () => {
+    const coin = '0x00000000000000000000000000000000000000aa', curve = '0x00000000000000000000000000000000000000bb';
+    const rows: ScoreboardRow[] = [
+      { kind: 'calls', id: 'c1', ts: '2026-11-28T16:50:00.000Z', coin, level: 'clear', grade: 'miss', detail: { outcome: 'dumped', downFromPeakPct: 3, insidersSoldPct: 72 } },
+      { kind: 'calls', id: 'c2', ts: '2026-11-28T16:40:00.000Z', coin, level: 'clear', grade: 'hit', detail: { outcome: 'survived' } },
+      { kind: 'honeypots_refused', id: 'r1', ts: '2026-11-28T16:30:00.000Z', coin, level: 'danger', detail: { event: 'sell_check_failed', firstLevel: 'danger',
+        sellCheckBlock: 125884979, sellCheckRoute: `pons_curve:${curve}`, sellCheckResult: 'sell_reverted', sellCheckRevert: '0x08c379a0deadbeefcafe' } },
+      { kind: 'honeypots_refused', id: 'r2', ts: '2026-11-28T16:20:00.000Z', coin, level: 'danger', detail: { event: 'sell_check_failed', firstLevel: 'danger' } },
+    ];
+    rows.push({ kind: 'honeypots_refused', id: 'r3', ts: '2026-11-28T16:10:00.000Z', coin, level: 'danger', detail: { event: 'sell_check_failed', firstLevel: 'danger',
+      sellCheckBlock: 1, sellCheckRoute: `uniswap_v4:0x${'ef'.repeat(32)}`, sellCheckResult: 'returns_under_5pct', sellCheckLossPct: 99.1, sellCheckRevert: `0x${'00'.repeat(64)}` } });
+    const html = renderToStaticMarkup(<RecordRows rows={rows} />);
+    expect(html).toContain('the sell returned under 5% of the buy (99.1% lost)'); expect(html).toContain('Uniswap v4 pool 0xefefef…efef');
+    expect(html.match(/Revert data/g)).toHaveLength(1);
+    expect(html).toContain('Insiders sold 72% of their coins in the first hour');
+    expect(html).toContain('No rug, honeypot or insider dump in 24 hours');
+    expect(html).toContain('/block/125884979'); expect(html).toContain('125,884,979');
+    expect(html).toContain(`/address/${curve}`); expect(html).toContain('the sell reverted');
+    expect(html).toContain('0x08c379…cafe');
+    expect(html).toContain('Recorded before EKO kept each refusal');
+    expect(html).not.toContain('sell check failed</p>');
+  });
 });
+

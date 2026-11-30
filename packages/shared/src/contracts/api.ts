@@ -56,7 +56,8 @@ export const PublicConfigSchema = z.object({
     permit2: AddressSchema.optional(),
   }),
   contracts: z.object({
-    receiptsRegistry: AddressSchema,
+    /** Absent while no receipts registry is deployed on this chain. */
+    receiptsRegistry: AddressSchema.optional(),
     burnEngine: AddressSchema.optional(),
     milestoneLockFactory: AddressSchema.optional(),
   }),

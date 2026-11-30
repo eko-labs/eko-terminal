@@ -112,8 +112,8 @@ function baseSummary(c: CoinState, a: Assessment | undefined, ctx: ViewContext):
   if (exitCost(a) === null) unavailable.push('exitCost');
   return {
     address: c.token, name: toUntrusted(a?.name ?? c.name ?? '', UNTRUSTED_LIMITS.name), symbol: toUntrusted(a?.symbol ?? c.symbol ?? '', UNTRUSTED_LIMITS.symbol),
-    launchpad: c.launchpad, ...quoteSymbol(c), stage: c.graduated ? 'graduated' : 'curve', ...graduationPct(c, ctx), ...curvePct(c, ctx),
-    priceUsd: usd(priceHype(c) * unitScale(c), ctx), ...(ctx.hypeUsd && priceHype(c) ? {} : { priceUnavailable: true }),
+    launchpad: c.launchpad, ...quoteSymbol(c), stage: c.graduated ? 'graduated' : 'curve', ...(/^0x0{64}$/i.test(c.poolId) ? {} : { pool: { dex: 'uniswap_v4' as const, id: c.poolId } }),
+    ...graduationPct(c, ctx), ...curvePct(c, ctx), priceUsd: usd(priceHype(c) * unitScale(c), ctx), ...(ctx.hypeUsd && priceHype(c) ? {} : { priceUnavailable: true }),
     change1hPct: changePct(c.trades, ctx.nowSec - 3600), liquidityUsd: usd(c.curve && !c.graduated ? Math.max(0, c.netHype) : poolNative(c, a), ctx),
     verdict: levelOf(a), ...(a ? { lastChecked: a.verdict.lastChecked, ratingAgeSec: Math.max(0, ctx.nowSec - Math.floor(Date.parse(a.at) / 1000)) } : {}),
     ...(top ? { topPlaybook: top } : {}), ageSec: Math.max(0, ctx.nowSec - c.ts), unavailable,
@@ -271,7 +271,7 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
     // Wallet trading when enabled (no fee); no receipts contract, burn or dev wallet.
     trading: trading ? { liveEnabled: true, maxTradeUsd: trading.maxTradeUsd, routers: [...trading.routers], spenders: [...trading.spenders], permit2: trading.permit2 }
       : { liveEnabled: false, maxTradeUsd: 0, routers: [], spenders: [] },
-    contracts: { receiptsRegistry: zeroAddress }, wallets: { burn: zeroAddress, dev: zeroAddress },
+    contracts: {}, wallets: { burn: zeroAddress, dev: zeroAddress },
     burnBoard: { heroPctSupply: 0, heroUsd24h: 0 }, drops: [], loops: { maxBars: 10000, syncMaxBars: 2000 }, exampleScans: [] as Address[],
     ...(features.token ? { token: features.token } : {}),
   };

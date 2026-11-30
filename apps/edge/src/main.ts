@@ -114,6 +114,8 @@ const probeSnapshot = probesPath ? new ProbeSnapshot(probesPath, edge, log) : nu
 if (probeSnapshot) {
   const tracked = seeded.length ? new Set(seeded.map(c => c.token.toLowerCase())) : undefined;
   log('probes_restored', { probes: edge.restoreProbes(probeSnapshot.load(tracked)) });
+  // Today's "Scanned today" and "Honeypots refused" carry on from before the restart.
+  edge.restoreDay(probeSnapshot.loadedDay);
 }
 const accounts = store && env.ACCOUNTS !== 'off' ? new AccountStore(store.db) : null;
 const maxTradeUsd = Number(env.MAX_TRADE_USD ?? 250);

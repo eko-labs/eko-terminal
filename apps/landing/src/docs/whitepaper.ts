@@ -3,7 +3,7 @@ import type { Section } from "./content";
 
 export const whitepaperIntro = pick({
   elysium: "How EKO observes supported launches, evaluates buyer risk and prepares trades on Elysium.",
-  robinhood: "How EKO observes native-ETH Pons launches, evaluates buyer risk and prepares trades on Robinhood Chain.",
+  robinhood: "How EKO observes Pons, Pangea and long.xyz launches, evaluates buyer risk and prepares trades on Robinhood Chain.",
 });
 
 export const whitepaper: Section[] = [

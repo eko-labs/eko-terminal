@@ -160,7 +160,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     const levels = [...edge.tracker.coins.values()].map(c => edge.cachedLevel(c.token));
     const count = (l: string) => levels.filter(x => x === l).length;
     return { rows, cursor: null, delayedSec: 0, totals: { coins: levels.length, clear: count('clear'), monitor: count('monitor'), pending: count('pending'),
-      danger: count('danger'), evaluatedToday: edge.counters.assessed, honeypotsRefused: edge.counters.honeypotsRefused } };
+      danger: count('danger'), evaluatedToday: edge.today().assessed, honeypotsRefused: edge.today().honeypotsRefused } };
   };
   app.get('/v1/radar', radar);
   app.get('/v2/radar', radar);
@@ -189,7 +189,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     // restored day-old coin read as 'first scanned' hours after launch (the median jumped to ~6.5 h after a deploy).
     const firstScan = today.map(c => c.firstScanSec !== undefined && c.firstScanSec >= 0 ? c.firstScanSec - c.ts : null).filter((v): v is number => v !== null && v >= 0).sort((a, b) => a - b);
     return { rows, cursor: null, delayedSec: 0, today: { launches: today.length, medianFirstScanSec: firstScan.length ? Math.round(firstScan[Math.floor(firstScan.length / 2)]!) : null,
-      refused: edge.counters.honeypotsRefused } };
+      refused: edge.today().honeypotsRefused } };
   });
 
   // The header search box: a ticker or name among the coins the edge follows, best match first (exact address, exact
@@ -359,16 +359,43 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     const landing = opts.landingDist ? resolve(opts.landingDist) : null;
     if (landing && existsSync(resolve(landing, 'index.html'))) {
       void app.register(fastifyStatic, { root: landing, prefix: '/site/', decorateReply: false, wildcard: false, index: false, preCompressed: true, globIgnore: ['**/*.html'], setHeaders: assetHeaders });
-      app.get('/', html(readFileSync(resolve(landing, 'index.html'), 'utf8')));
-      for (const page of ['docs.html', 'whitepaper.html']) {
+      const landingFile = readFileSync(resolve(landing, 'index.html'), 'utf8');
+      const inlineRadar = async () => {
+        if (!edge.tracker) return '';
+        try {
+          const body = await radar();
+          if (!body.rows.length) return '';
+          const payload = { rows: body.rows.slice(0, 24), totals: body.totals };
+          return `<script id="eko-radar" type="application/json">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>`;
+        } catch {
+          return '';
+        }
+      };
+      app.get('/', async (_req, reply) => {
+        const script = await inlineRadar();
+        const doc = script && landingFile.includes('<!--eko:head-->')
+          ? landingFile.replace('<!--eko:head-->', `<!--eko:head-->${script}`)
+          : landingFile;
+        return reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(doc);
+      });
+      for (const [slug, page] of [['docs', 'docs.html'], ['whitepaper', 'whitepaper.html']] as const) {
         const file = resolve(landing, page);
-        if (existsSync(file)) app.get(`/site/${page}`, html(readFileSync(file, 'utf8')));
+        if (existsSync(file)) {
+          const serve = html(readFileSync(file, 'utf8'));
+          app.get(`/site/${page}`, serve);
+          app.get(`/${slug}`, serve);
+          app.get(`/${slug}/`, (_req, reply) => reply.redirect(`/${slug}`, 301));
+        }
       }
     } else app.get('/', html(shell));
     app.get('/index.html', html(shell));
+    // Paths people and checkers guess for the product: they land on Radar rather than a "Page not found".
+    for (const path of ['/terminal', '/app']) app.get(path, (_req, reply) => reply.redirect('/radar', 301));
     // Client-side routes (/radar, /coin/0x…) get the terminal shell; API and asset paths stay 404.
-    app.setNotFoundHandler((req, reply) => req.method === 'GET' && !['/v1', '/v2', '/site/', '/assets/', '/health'].some(prefix => req.url.startsWith(prefix))
-      ? html(shell)(req, reply) : fail(reply, 404, 'not_found', 'Not found.'));
+    // A guessed /api/… path gets JSON that names the real API instead of the terminal's page.
+    app.setNotFoundHandler((req, reply) => req.method === 'GET' && !['/v1', '/v2', '/api', '/site/', '/assets/', '/health'].some(prefix => req.url.startsWith(prefix))
+      ? html(shell)(req, reply)
+      : fail(reply, 404, 'not_found', req.url.startsWith('/api') ? "EKO's public API is under /v1: /v1/radar, /v1/coins/:address, /v1/config." : 'Not found.'));
   }
   return app;
 }

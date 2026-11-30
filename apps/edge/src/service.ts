@@ -4,13 +4,13 @@ import { chainOf } from './chains/elysium/index.js';
 import type { ChainAdapter } from './chains/types.js';
 import type { NativeUsd } from './hype.js';
 import type { CoinState, Rpc, Tracker } from './tracker.js';
-import type { HistoryStore } from './history.js';
+import type { HistoryStore, Refusal } from './history.js';
 import type { Historian } from './historian.js';
 import type { FunderTracer } from './funders.js';
 import { FEATURE_POINTS, HORIZON_SEC } from './outcomes.js';
 import type { ViewContext } from './views.js';
 import { rankCoins } from './rank.js';
-import type { SavedProbe } from './probe-snapshot.js';
+import type { DayTally, SavedProbe } from './probe-snapshot.js';
 
 export interface EdgeOptions {
   /** Re-check a coin no more often than this (default 10 minutes; the first check runs as soon as it launches). */
@@ -29,6 +29,14 @@ const earlyEnded = (p: Probed, nowMs: number) => { const until = p.config?.early
 
 /** When a live coin is measured: features at five minutes and an hour (with the 1 h outcome), the 24 h outcome a minute late. */
 const MEASURE_AT = [FEATURE_POINTS[0], Math.max(FEATURE_POINTS[1], HORIZON_SEC['1h']), HORIZON_SEC['24h'] + 60];
+
+/** The sell check behind a honeypot refusal (a Danger honeypot match on a probe whose sell failed), as it ran. */
+export function refusalOf(a: Pick<Assessment, 'matches' | 'probe'>): Refusal | null {
+  const p = a.probe;
+  if (!p || p.status !== 'sell_failed' || !a.matches.some(m => m.id === 'honeypot' && m.level === 'danger')) return null;
+  return { method: p.method, routeId: p.routeId, block: p.block, sizeWei: p.sizeWei, status: p.status, reason: p.reason,
+    spentWei: p.spentWei, returnedWei: p.returnedWei, exitCostPct: p.exitCostPct, revert: p.revert };
+}
 
 /**
  * The edge's state: the tracker, the cached probes (the only paid part of a check), and a small queue that probes new
@@ -51,6 +59,20 @@ export class Edge {
   private pausedUntil = 0;
   /** `probesRestored`: checks put back from the probe snapshot at start (restoreProbes). */
   readonly counters = { assessed: 0, honeypotsRefused: 0, failures: 0, probesRestored: 0, startedAt: new Date().toISOString() };
+  /** Checks taken and honeypots newly refused on the current UTC day: Radar's "Scanned today" and "Honeypots refused".
+   *  Kept across restarts in the probe snapshot (restoreDay), so a deploy no longer drops them to zero. */
+  private day: DayTally = { day: '', assessed: 0, honeypotsRefused: 0 };
+  today(): DayTally {
+    const d = new Date(this.opts.now()).toISOString().slice(0, 10);
+    if (this.day.day !== d) this.day = { day: d, assessed: 0, honeypotsRefused: 0 };
+    return this.day;
+  }
+  /** Add the tally saved before a restart, if it was taken on this same UTC day. */
+  restoreDay(saved: DayTally | null): void {
+    if (!saved) return;
+    const t = this.today();
+    if (saved.day === t.day) { t.assessed += saved.assessed; t.honeypotsRefused += saved.honeypotsRefused; }
+  }
   private readonly opts: Required<Omit<EdgeOptions, 'log' | 'memory'>> & Pick<EdgeOptions, 'log' | 'memory'>;
   /** Per live coin, how many of MEASURE_AT have been recorded. */
   private readonly measured = new Map<string, number>();
@@ -151,7 +173,7 @@ export class Edge {
         const prior = this.assessment(key);
         const probed = await this.chain.probe(coin, this.tracker.head, { rpc: this.rpc, hypeUsd: () => this.hype.latest, now: this.opts.now },
           this.probes.get(key)?.tips);
-        this.probes.set(key, probed); this.counters.assessed++;
+        this.probes.set(key, probed); this.counters.assessed++; this.today().assessed++;
         if (coin.firstScanSec === undefined) { const at = Date.parse(probed.at) / 1000; coin.firstScanSec = at - coin.ts <= 3600 ? at : -1; }
         this.probedTrades.set(key, coin.trades.length);
         // A check whose sell test could not run is due again at once (stale), so it waits out the failure backoff
@@ -162,7 +184,7 @@ export class Edge {
         const a = this.assessment(key)!;
         this.remember(coin, a);
         const honeypot = (x?: Assessment) => !!x?.verdict.playbooks.some(m => m.id === 'honeypot' && m.level === 'danger');
-        if (honeypot(a) && !honeypot(prior)) this.counters.honeypotsRefused++;
+        if (honeypot(a) && !honeypot(prior)) { this.counters.honeypotsRefused++; this.today().honeypotsRefused++; }
         return a;
       } catch (error) {
         this.counters.failures++;
@@ -187,7 +209,7 @@ export class Edge {
     try {
       m.store.recordLaunch({ token: coin.token, launchpad: coin.launchpad, deployer: coin.creator, poolId: coin.poolId, createdBlock: coin.block, createdTs: coin.ts, tx: coin.tx,
         name: a.name || coin.name, symbol: a.symbol || coin.symbol, supply: coin.supply.toString() });
-      m.store.recordVerdict(coin.token, a.verdict.level, a.matches.map(x => ({ id: x.id, level: x.level })), Math.floor(Date.parse(a.at) / 1000), 'live');
+      m.store.recordVerdict(coin.token, a.verdict.level, a.matches.map(x => ({ id: x.id, level: x.level })), Math.floor(Date.parse(a.at) / 1000), 'live', refusalOf(a));
       const early = coin.trades.length >= 3 ? a.stats.earlyBuyers.filter(b => !b.deployer).slice(0, 40).map(b => b.wallet) : [];
       m.funders?.want([coin.creator, ...early]);
     } catch (error) { this.opts.log?.('memory_failed', { coin: coin.token, error: String((error as Error).message).slice(0, 160) }); }

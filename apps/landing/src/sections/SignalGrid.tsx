@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useInView, useReducedMotion } from "framer-motion";
-import { radarProfiles, Sparkline, Verdict } from "./EkoDashboard";
+import { Sparkline, Verdict } from "./EkoDashboard";
+import { useRadarPreview, pickThree } from "../lib/liveRadar";
 import SignalCells from "./SignalCells";
 import { useIntroCovered } from "../intro-state";
 import ekoMark from "../assets/eko-mark.svg";
@@ -27,31 +28,28 @@ const annotations = [
   ["SIGNAL", 723, 790],
   ["EVIDENCE", 1111, 790],
 ] as const;
-const choices = ["GHOST", "ORBIT", "FROG"].map(
-  (symbol) => radarProfiles.find((p) => p.symbol === symbol)!,
-);
-
 function Inspector() {
-  const [symbol, setSymbol] = useState("GHOST");
-  const coin = choices.find((p) => p.symbol === symbol)!;
+  const view = useRadarPreview(), choices = pickThree(view.coins, view.live);
+  const [address, setAddress] = useState<string | null>(null);
+  const coin = choices.find((p) => p.address === address) ?? choices[0];
   return (
     <div className="sg-inspector">
       <h2>Follow the evidence.</h2>
       <div className="sg-reading">
         <div className="sg-reading-label">
           <span>01 / MARKET READING</span>
-          <span>SAMPLE</span>
+          <span>{view.live ? "LIVE" : "SAMPLE"}</span>
         </div>
         <div className="sg-token">
           <label>
-            <span className="sr-only">Inspect a sample token</span>
+            <span className="sr-only">{view.live ? "Inspect a live token" : "Inspect a sample token"}</span>
             <select
-              aria-label="Inspect a sample token"
-              value={symbol}
-              onChange={(event) => setSymbol(event.target.value)}
+              aria-label={view.live ? "Inspect a live token" : "Inspect a sample token"}
+              value={coin.address}
+              onChange={(event) => setAddress(event.target.value)}
             >
               {choices.map((p) => (
-                <option key={p.symbol} value={p.symbol}>
+                <option key={p.address} value={p.address}>
                   ${p.symbol}
                 </option>
               ))}
@@ -62,7 +60,7 @@ function Inspector() {
             <Sparkline values={coin.series} />
             <span>
               {coin.change1h > 0 ? "+" : ""}
-              {coin.change1h}% <small>/ 1H</small>
+              {coin.change1h.toFixed(1)}% <small>/ 1H</small>
             </span>
           </div>
         </div>
@@ -75,7 +73,7 @@ function Inspector() {
           <div>
             <small>02 / SIGNAL CONTEXT</small>
             <strong>
-              {coin.composite}
+              {coin.score ?? "—"}
               <span>/100</span>
             </strong>
           </div>
@@ -84,16 +82,16 @@ function Inspector() {
         <p>{coin.summary}</p>
         <div className="sg-metrics">
           <span>
-            AGENT FLOW{" "}
+            {view.live ? "BUYS 1H" : "AGENT FLOW"}{" "}
             <b>
-              {Math.round((coin.flow.agent + coin.flow.likely) * 100)}%{" "}
-              <small>Beta</small>
+              {coin.flowPct === null ? "—" : `${coin.flowPct}%`}
+              {!view.live && <>{" "}<small>Beta</small></>}
             </b>
           </span>
           <span>
             EXIT AT $1K{" "}
             <b>
-              {coin.exit["1000"] === null ? "Blocked" : `${coin.exit["1000"]}%`}
+              {coin.exit1k === null ? "Blocked" : `${coin.exit1k < 10 ? coin.exit1k.toFixed(1) : Math.round(coin.exit1k)}%`}
             </b>
           </span>
         </div>
@@ -102,7 +100,7 @@ function Inspector() {
         Open the evidence <span>↗</span>
       </a>
       <p className="sg-note">
-        Sample snapshot · A signal is context, not certainty.
+        {view.live ? "Live reading" : "Sample snapshot"} · A signal is context, not certainty.
       </p>
     </div>
   );

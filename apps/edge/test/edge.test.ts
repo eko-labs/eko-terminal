@@ -168,6 +168,11 @@ describe('views match the web app\'s contracts', () => {
     expect(PairRowSchema.parse(pairRow(coin, assessment('clear'), ctx))).toMatchObject({ buyers: 7, top10Pct: 12, devPct: 2 });
     expect(pairColumn({ ...coin, graduated: true }, ctx)).toBe('migrated');
     expect(PublicConfigSchema.parse(publicConfig()).trading.liveEnabled).toBe(false);
+    // No receipts registry is deployed: the config names none, rather than the zero address.
+    expect(PublicConfigSchema.parse(publicConfig()).contracts).toEqual({});
+    // A coin in its Uniswap v4 pool names the pool; one still on its bonding curve (no pool yet) does not.
+    expect(RadarRowSchema.parse(radarRow(coin, assessment('clear'), ctx, 1)).pool).toEqual({ dex: 'uniswap_v4', id: coin.poolId });
+    expect(radarRow({ ...curveCoin, poolId: `0x${'0'.repeat(64)}` as never }, assessment('clear'), ctx, 1).pool).toBeUndefined();
   });
 
   it('gives every judged row, pair and card the EKO score, in the band of its verdict', async () => {
@@ -604,6 +609,25 @@ describe('checks across a restart (probe-snapshot.ts)', () => {
     const back = decoded.probes[0]!.probe as unknown as typeof probe;
     expect(typeof back.pons.realQuoteReserve).toBe('bigint'); expect(back.lock.liquidity).toBe(2n ** 200n);
     expect(back.seenAt).toBeInstanceOf(Date); expect(back.tips[TIP_TX]).toBe(1.5);
+  });
+
+  it('keeps the day\'s tally of checks and refused honeypots, and reads a file without one', async () => {
+    const { decodeProbes, encodeProbes } = await import('../src/probe-snapshot.js');
+    const day = { day: '2026-11-28', assessed: 5182, honeypotsRefused: 29 };
+    const withDay = decodeProbes(encodeProbes([], 1, day).text);
+    if ('error' in withDay) throw new Error(withDay.error);
+    expect(withDay.day).toEqual(day);
+    const older = decodeProbes('{"version":1,"savedAt":1,"probes":[]}');
+    if ('error' in older) throw new Error(older.error);
+    expect(older.day).toBeNull();
+    expect((decodeProbes('{"version":1,"savedAt":1,"day":{"day":"x","assessed":-1},"probes":[]}') as { day: unknown }).day).toBeNull();
+    // Restored only on the same UTC day, and added to what this process has counted.
+    const at = Date.parse('2026-11-28T12:00:00Z');
+    const edge = new Edge({ coins: new Map(), head: 0n } as never, {} as never, registry, new HypeUsd(async () => new Response('{}')), { now: () => at });
+    edge.restoreDay({ ...day, day: '2026-11-27' });
+    expect(edge.today()).toEqual({ day: '2026-11-28', assessed: 0, honeypotsRefused: 0 });
+    edge.restoreDay(day);
+    expect(edge.today()).toEqual(day);
   });
 
   it('stays inside its bounds: fees per check capped, an oversized check skipped', async () => {

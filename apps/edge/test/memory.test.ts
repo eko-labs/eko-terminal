@@ -10,7 +10,11 @@ import { Historian } from '../src/historian.js';
 import type { Explorer, ExplorerLog } from '../src/explorer.js';
 import { swapAbi, Tracker, TRANSFER_TOPIC, type CoinState, type Rpc } from '../src/tracker.js';
 import { excludedFor } from '../src/chains/elysium/assess.js';
-import { Edge } from '../src/service.js';
+import { Edge, refusalOf } from '../src/service.js';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { HypeUsd } from '../src/hype.js';
 import { buildServer } from '../src/server.js';
 
@@ -149,23 +153,67 @@ describe('memory routes', () => {
     const store = new HistoryStore(':memory:');
     const tracker = new Tracker(idleRpc, registry);
     const L = (t: Address, ts: number) => store.recordLaunch({ token: t, launchpad: 'montra', deployer: A(100), poolId: keccak256(t), createdBlock: ts, createdTs: ts, tx: null, name: 'n', symbol: 's', supply: '1' });
-    L(A(1), T0); L(A(2), T0 + 10);
-    store.recordVerdict(A(1), 'danger', [{ id: 'honeypot', level: 'danger' }], T0 + 5, 'live');
+    L(A(1), T0); L(A(2), T0 + 10); L(A(3), T0 - 10); L(A(4), T0 - 20);
+    const refusal = { method: 'sell-check-1', routeId: `pons_curve:${A(9).toLowerCase()}`, block: '123456', sizeWei: '300000000000000000', status: 'sell_failed',
+      reason: 'sell_reverted', spentWei: '300000000000000000', returnedWei: '0', exitCostPct: 100, revert: '0x08c379a0' };
+    store.recordVerdict(A(1), 'danger', [{ id: 'honeypot', level: 'danger' }], T0 + 5, 'live', refusal);
+    // The first refusal's check is kept: a later one does not replace it.
+    store.recordVerdict(A(1), 'danger', [{ id: 'honeypot', level: 'danger' }], T0 + 6, 'live', { ...refusal, block: '999999' });
     store.recordVerdict(A(2), 'clear', [], T0 + 15, 'live');
-    store.recordOutcome(A(1), '24h', 'honeypot', T0 + 90_000, {}); store.recordOutcome(A(2), '24h', 'dumped', T0 + 90_000, { dropFromPeak: 0.4 });
+    // A first reading that was still pending, and one stored in an older word: the calls record must still parse.
+    store.recordVerdict(A(3), 'pending', [], T0 - 5, 'live');
+    store.recordVerdict(A(4), 'clear', [], T0 - 15, 'live'); store.query("UPDATE launches SET first_level = 'info' WHERE token = ?", A(4).toLowerCase());
+    store.recordOutcome(A(1), '24h', 'honeypot', T0 + 90_000, {}); store.recordOutcome(A(2), '24h', 'dumped', T0 + 90_000, { dropFromPeak: 0.4, insidersSoldFirstHour: 0.72 });
+    store.recordOutcome(A(3), '24h', 'survived', T0 + 90_000, {}); store.recordOutcome(A(4), '24h', 'survived', T0 + 90_000, {});
     store.query('UPDATE launches SET swaps = 20');
     const edge = new Edge(tracker, idleRpc, registry, new HypeUsd(async () => new Response('{}')));
     const app = buildServer(edge, { store });
     const d = await app.inject({ url: `/v1/deployers/${A(100)}` });
     const body = DeployerHistorySchema.parse(d.json());
-    expect(body.summary).toMatchObject({ launches: 2, flagged: 1, outcomes: { honeypot: 1, dumped: 1 } });
+    expect(body.summary).toMatchObject({ launches: 4, flagged: 1, outcomes: { honeypot: 1, dumped: 1, survived: 2 } });
     expect(body.launches[0]).toMatchObject({ address: A(2), outcome24h: 'dumped', firstLevel: 'clear' });
     for (const kind of ['calls', 'honeypots_refused', 'honeypots_missed', 'cohort']) {
       const r = ScoreboardResponseSchema.parse((await app.inject({ url: `/v1/scoreboard?kind=${kind}` })).json());
-      if (kind === 'calls') expect(r.rows.map(x => [x.coin, x.grade])).toEqual([[A(2), 'miss'], [A(1), 'hit']]);
-      if (kind === 'honeypots_refused') expect(r.counters).toMatchObject({ refused: 1, missed: 0 });
+      if (kind === 'calls') expect(r.rows.map(x => [x.coin, x.grade, x.level])).toEqual([[A(2), 'miss', 'clear'], [A(1), 'hit', 'danger'], [A(3), 'n/a', 'pending'], [A(4), 'n/a', undefined]]);
+      if (kind === 'calls') expect(r.rows[0]!.detail).toMatchObject({ outcome: 'dumped', downFromPeakPct: 40, insidersSoldPct: 72 });
+      if (kind === 'honeypots_refused') {
+        expect(r.counters).toMatchObject({ refused: 1, missed: 0 });
+        expect(r.rows[0]!.detail).toMatchObject({ sellCheckBlock: 123456, sellCheckRoute: `pons_curve:${A(9).toLowerCase()}`, sellCheckMethod: 'sell-check-1',
+          sellCheckSizeWei: '300000000000000000', sellCheckResult: 'sell_reverted', sellCheckLossPct: 100, sellCheckRevert: '0x08c379a0' });
+      }
     }
     expect((await app.inject({ url: '/v1/memory/calibration' })).json()).toMatchObject({ horizon: '24h', samples: 0 });
     await app.close();
+  });
+});
+
+describe('honeypot refusals', () => {
+  const probe = { method: 'sell-check-1' as const, venue: 'pons_curve' as const, routeId: 'pons_curve:0xabc', block: '7', sizeWei: '10', status: 'sell_failed' as const,
+    reason: 'sell_reverted' as const, spentWei: '10', tokens: '5', returnedWei: '0', quotedSellWei: '0', exitCostPct: 100, revert: '0x' as Hex, requests: 1 };
+  const danger = [{ id: 'honeypot', level: 'danger' }] as never;
+  it('keeps the sell check only for a Danger honeypot on a failed sell', () => {
+    expect(refusalOf({ matches: danger, probe })).toMatchObject({ routeId: 'pons_curve:0xabc', block: '7', reason: 'sell_reverted' });
+    expect(refusalOf({ matches: danger, probe: { ...probe, status: 'sellable' } })).toBeNull();
+    expect(refusalOf({ matches: [{ id: 'honeypot', level: 'info' }] as never, probe })).toBeNull();
+    expect(refusalOf({ matches: danger, probe: null })).toBeNull();
+  });
+  it('adds the refusal column to a store written before it existed', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'eko-history-')), 'history.db');
+    new HistoryStore(path).close();
+    const raw = new DatabaseSync(path); raw.exec('ALTER TABLE launches DROP COLUMN refusal; PRAGMA user_version=4;'); raw.close();
+    const store = new HistoryStore(path);
+    store.recordLaunch({ token: A(1), launchpad: 'pons', deployer: A(2), poolId: null, createdBlock: 1, createdTs: T0, tx: null, name: 'n', symbol: 's', supply: '1' });
+    store.recordVerdict(A(1), 'danger', [{ id: 'honeypot', level: 'danger' }], T0, 'live', refusalOf({ matches: danger, probe }));
+    expect(JSON.parse(store.query<{ refusal: string }>('SELECT refusal FROM launches')[0]!.refusal)).toMatchObject({ block: '7' });
+    // A sell that went through but returned too little: no revert bytes in the record.
+    store.recordLaunch({ token: A(3), launchpad: 'pons', deployer: A(2), poolId: null, createdBlock: 1, createdTs: T0, tx: null, name: 'n', symbol: 's', supply: '1' });
+    store.recordVerdict(A(3), 'danger', [{ id: 'honeypot', level: 'danger' }], T0, 'live', refusalOf({ matches: danger, probe: { ...probe, reason: 'returns_under_5pct', revert: `0x${'00'.repeat(64)}` as Hex } }));
+    const app = buildServer(new Edge(new Tracker(idleRpc, registry), idleRpc, registry, new HypeUsd(async () => new Response('{}'))), { store });
+    const rows = ScoreboardResponseSchema.parse((await app.inject({ url: '/v1/scoreboard?kind=honeypots_refused' })).json()).rows;
+    expect(rows.find(r => r.coin === A(3))!.detail).toMatchObject({ sellCheckResult: 'returns_under_5pct' });
+    expect(rows.find(r => r.coin === A(3))!.detail.sellCheckRevert).toBeUndefined();
+    expect(rows.find(r => r.coin === A(1))!.detail.sellCheckRevert).toBe('0x');
+    await app.close();
+    store.close();
   });
 });

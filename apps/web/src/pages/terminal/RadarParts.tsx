@@ -30,6 +30,7 @@ import { Decode, Roll } from './radarMotion';
 import { age, exitText, sentences, hotMetrics, isLifeless, marketCapOf, noMatchLabel, pct, playbookName, price, refused, usd, type HotWindow } from './radarModel';
 import { formatAge, formatCoinPrice } from '../../lib/format';
 import { launchpadLabel, quotedIn } from '../../copy/chain';
+import { coinExplorer } from '../../lib/coinLinks';
 import { FlowBar, FLOW_SHARE_TITLE, buyShare, flowFigure } from './FlowBar';
 import { PaneResizer } from '../../components/shell/PaneResizer';
 import { EKO_SCORE_BAND_LABEL } from '@eko/shared';
@@ -70,6 +71,8 @@ export const RadarRowView = memo(function RadarRowView({ c, cols = NO_COLS, sele
     <td className="c-act r"><button className={`btn btn-sm${no || !tradingLive || c.verdict === 'danger' || isLifeless(stateLabel) ? '' : ' btn-primary'}`} disabled={c.verdictPending || no || !tradingLive} title={no ? REFUSED_TITLE(riskMode, c.hardDanger === true) : c.verdict === 'danger' ? DANGER_ACCEPTED_TITLE : !tradingLive ? TRADING_PAUSED_TITLE : undefined} aria-label={no ? 'Refused by the guard' : !tradingLive ? `Trade $${c.symbol.text}: ${TRADING_PAUSED_TITLE}` : `Trade $${c.symbol.text}`} onClick={(e) => { e.stopPropagation(); trade(c, e.currentTarget); }}>{no ? 'Refused' : 'Trade'}</button></td>
   </tr>;
 });
+// A tile has room for one decimal on small moves only: +2066.7% reads as +2,067%.
+const tilePct = (v: number) => Math.abs(v) >= 100 ? `${v > 0 ? '+' : ''}${Math.round(v).toLocaleString('en-US')}%` : pct(v);
 const HOT_WINDOWS = ['1h', '24h'] as const;
 export function HotStrip({ coins, window, onWindowChange, selected, select, loading = false }: {
   coins: RadarRow[]; window: HotWindow; onWindowChange: (window: HotWindow) => void;
@@ -97,8 +100,8 @@ export function HotStrip({ coins, window, onWindowChange, selected, select, load
           <span>Vol {window}<b className="num">{volume === undefined ? <UnavailableValue /> : usd(volume)}</b>
             {!day && <small className="htile-usual">{c.volumeBaselineUsd === undefined ? 'new coin' : `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× usual`}</small>}
           </span>
-          <span>Market cap<b className="num">{cap === undefined ? <UnavailableValue /> : usd(cap)}</b></span>
-          <span>{window}<b className="num up">{change === undefined ? <UnavailableValue /> : <Roll value={pct(change)} />}</b></span>
+          <span className="htile-mc"><span className="lbl-long">Market cap</span><span className="lbl-short" aria-hidden="true">MC</span><b className="num">{cap === undefined ? <UnavailableValue /> : usd(cap)}</b></span>
+          <span>{window}<b className="num up">{change === undefined ? <UnavailableValue /> : <Roll value={tilePct(change)} />}</b></span>
         </span>
       </button>;
     }) : loading
@@ -127,6 +130,7 @@ export function CoinInspector({ row, close, onCard, formatRowAge = age, stale = 
   const redFlag = card?.tradeability.honeypot || card?.playbooks.some((m) => m.level === 'danger' && m.confidence >= .97);
   const mk = marking({ ...row, verdict: card?.verdict.level ?? row.verdict }, { redFlag });
   const fullTo = `/coin/${row.address}`;
+  const explorer = coinExplorer(row.address);
   // The deployer's line shows only while a feature gives it a page (features.ts): nothing changes otherwise.
   const deployer = card && card.identity.deployer.toLowerCase() !== card.identity.address.toLowerCase() ? card.identity.deployer : null;
   const deployerTo = useShell(s => deployer ? featureLink('deployer', deployer, s.config?.flags) : null);
@@ -134,7 +138,7 @@ export function CoinInspector({ row, close, onCard, formatRowAge = age, stale = 
   return <><button className="insp-scrim" tabIndex={-1} aria-label="Close details" onClick={close} /><PaneResizer storageKey="coin" controls="radar-inspector" label="Resize coin details" /><aside ref={panel} className="insp radar-insp" id="radar-inspector" tabIndex={-1} role={wide ? undefined : 'dialog'} aria-modal={wide ? undefined : true} aria-label={`$${row.symbol.text} details`} onKeyDown={(e) => {
     if (!wide && e.key === 'Tab') { const edge = document.querySelector<HTMLElement>('.pane-resize[aria-controls="radar-inspector"]'); const nodes = [...(edge ? [edge] : []), ...(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled)') ?? [])]; if (!nodes.length) return; const first = nodes[0], last = nodes[nodes.length - 1]; if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
   }}><div className="insp-bar"><span>Coin</span><a className="iconbtn insp-expand" href={fullTo} title="Open the full page" onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); void expandTo(fullTo, panel.current!); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v10h10v-3M9 3h4v4M13 3L7 9" /></svg><span>Expand</span></a><button className="iconbtn" onClick={close} aria-label="Close details">×</button></div>
-    <div className="insp-id"><h2><Decode text={`$${row.symbol.text}`}><span>$<UntrustedText value={card?.identity.symbol ?? row.symbol} /></span></Decode></h2><span className="tags"><HeatTag heat={displayHeat({ ...row, verdict: card?.verdict.level ?? row.verdict })} /><RatingPriceFact move={row.priceMove}/><VerdictChip guard={assessment} level={verdict} verdictPending={pending} stateLabel={noMatchLabel({ ...row, verdict, verdictPending: pending, guardV2: assessment })} evaluatedPlaybooks={card?.verdict.evaluatedPlaybooks ?? row.evaluatedPlaybooks} meta={card?.meta} missing={row.missingChecks} historyPartial={card ? card.verdict.historyPartial : row.historyPartial} /></span></div><p className="insp-sub"><span><UntrustedText value={card?.identity.name ?? row.name} /> · {launchpadLabel(row.launchpad, row.stage === 'graduated')}{row.quoteSymbol ? ` ${quotedIn(row.quoteSymbol)}` : ''} · {formatRowAge(row.ageSec)} old</span><span className="addr" title={row.address}>{row.address.slice(0, 6)}…{row.address.slice(-4)} <button className="iconbtn" aria-label="Copy address" onClick={() => void navigator.clipboard?.writeText(row.address)}>⧉</button></span></p>
+    <div className="insp-id"><h2><Decode text={`$${row.symbol.text}`}><span>$<UntrustedText value={card?.identity.symbol ?? row.symbol} /></span></Decode></h2><span className="tags"><HeatTag heat={displayHeat({ ...row, verdict: card?.verdict.level ?? row.verdict })} /><RatingPriceFact move={row.priceMove}/><VerdictChip guard={assessment} level={verdict} verdictPending={pending} stateLabel={noMatchLabel({ ...row, verdict, verdictPending: pending, guardV2: assessment })} evaluatedPlaybooks={card?.verdict.evaluatedPlaybooks ?? row.evaluatedPlaybooks} meta={card?.meta} missing={row.missingChecks} historyPartial={card ? card.verdict.historyPartial : row.historyPartial} /></span></div><p className="insp-sub"><span><UntrustedText value={card?.identity.name ?? row.name} /> · {launchpadLabel(row.launchpad, row.stage === 'graduated')}{row.quoteSymbol ? ` ${quotedIn(row.quoteSymbol)}` : ''} · {formatRowAge(row.ageSec)} old</span><span className="addr" title={row.address}>{row.address.slice(0, 6)}…{row.address.slice(-4)} <button className="iconbtn" aria-label="Copy address" onClick={() => void navigator.clipboard?.writeText(row.address)}>⧉</button>{explorer && <a className="insp-explorer" href={explorer.href} target="_blank" rel="noopener noreferrer" title="Open the contract on the explorer">Explorer ↗</a>}</span></p>
     {/* TODO(spec): CoinCard lacks price/chart fields. Use the selected RadarRow for price/chart and optional market cap. */}
     <div className="insp-price"><b className="num">{row.priceUnavailable ? NOT_CHECKED : price(row.priceUsd)}</b><span className={`num${row.change1hPct > 0 ? ' up' : ''}`}>{row.unavailable?.includes('change') ? NOT_CHECKED : pct(row.change1hPct)} 1h</span>{row.change24hPct !== undefined && <span className={`num${row.change24hPct > 0 ? ' up' : ''}`}>{row.unavailable?.includes('change') ? NOT_CHECKED : pct(row.change24hPct)} 24h</span>}</div>
     {row.spark8h && <div className="insp-chart"><Spark series={row.spark8h} height={120} label={`Price over the last ${age(Math.min(28800, Math.max(60, row.ageSec)))}`} /><MiniBars series={row.spark8h.slice(1).map((v, i) => Math.abs(v - row.spark8h![i]) + 1.5)} height={26} label="Price movement over the same time" /><div className="insp-axis"><span>{age(Math.min(28800, Math.max(60, row.ageSec)))} ago</span><span>{age(Math.min(28800, Math.max(60, row.ageSec)) / 2)}</span><span>Now</span></div></div>}

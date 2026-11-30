@@ -10,7 +10,8 @@ import type { Probed } from './assess.js';
  * had been checked again, a few minutes at the paid RPC's rate.
  *
  * Format (one JSON file, PROBES_VERSION):
- *   { "version": 1, "savedAt": <unix s>, "probes": [{ "token": "0x…", "trades": <n>, "probe": <Probed> }, …] }
+ *   { "version": 1, "savedAt": <unix s>, "day": <DayTally>?, "probes": [{ "token": "0x…", "trades": <n>, "probe": <Probed> }, …] }
+ * `day` (optional, so older files still load) is the current UTC day's tally of checks and refused honeypots.
  * A bigint is written as { "$n": "<decimal>" } and a Date as { "$d": "<ISO time>" }. `trades` is the coin's trade count
  * when the check was taken (Edge.due: a coin that has not traded since needs no scheduled re-check).
  *
@@ -21,6 +22,12 @@ import type { Probed } from './assess.js';
  */
 export const PROBES_VERSION = 1;
 export const MAX_PROBES = 5000, MAX_TIPS = 256, MAX_ENTRY_BYTES = 64 * 1024, MAX_FILE_BYTES = 32 * 1024 * 1024;
+
+/** The current UTC day's counts (Edge.today): checks taken and honeypots newly refused. */
+export interface DayTally { day: string; assessed: number; honeypotsRefused: number }
+const validDay = (d: unknown): d is DayTally => !!d && typeof d === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String((d as DayTally).day))
+  && Number.isSafeInteger((d as DayTally).assessed) && (d as DayTally).assessed >= 0
+  && Number.isSafeInteger((d as DayTally).honeypotsRefused) && (d as DayTally).honeypotsRefused >= 0;
 
 /** One coin's cached check as the snapshot keeps it. */
 export interface SavedProbe { token: string; trades: number; probe: Probed }
@@ -57,8 +64,9 @@ const bounded = (s: SavedProbe): SavedProbe => {
 };
 
 /** The file's text: entries in the order given, each past MAX_ENTRY_BYTES skipped, and none once MAX_FILE_BYTES is reached. */
-export function encodeProbes(entries: readonly SavedProbe[], savedAt: number): { text: string; kept: number } {
-  const head = `{"version":${PROBES_VERSION},"savedAt":${Math.floor(savedAt)},"probes":[`, tail = ']}';
+export function encodeProbes(entries: readonly SavedProbe[], savedAt: number, day?: DayTally): { text: string; kept: number } {
+  const dayPart = day && validDay(day) ? `"day":${JSON.stringify({ day: day.day, assessed: day.assessed, honeypotsRefused: day.honeypotsRefused })},` : '';
+  const head = `{"version":${PROBES_VERSION},"savedAt":${Math.floor(savedAt)},${dayPart}"probes":[`, tail = ']}';
   const parts: string[] = [];
   let bytes = head.length + tail.length;
   for (const e of entries) {
@@ -73,18 +81,20 @@ export function encodeProbes(entries: readonly SavedProbe[], savedAt: number): {
 }
 
 /** The saved checks, or an error naming why the file cannot be used. Malformed entries are dropped one by one. */
-export function decodeProbes(text: string): { savedAt: number; probes: SavedProbe[] } | { error: string } {
-  let parsed: { version?: unknown; savedAt?: unknown; probes?: unknown };
+export function decodeProbes(text: string): { savedAt: number; day: DayTally | null; probes: SavedProbe[] } | { error: string } {
+  let parsed: { version?: unknown; savedAt?: unknown; day?: unknown; probes?: unknown };
   try { parsed = JSON.parse(text, reviver) as typeof parsed; } catch { return { error: 'unparseable' }; }
   if (!parsed || typeof parsed !== 'object') return { error: 'unparseable' };
   if (parsed.version !== PROBES_VERSION) return { error: `version ${String(parsed.version)} (expected ${PROBES_VERSION})` };
   if (!Array.isArray(parsed.probes)) return { error: 'no probes list' };
-  return { savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0, probes: parsed.probes.filter(valid).slice(0, MAX_PROBES) };
+  return { savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0, day: validDay(parsed.day) ? parsed.day : null, probes: parsed.probes.filter(valid).slice(0, MAX_PROBES) };
 }
 
 export class ProbeSnapshot {
   private writing = false;
-  constructor(private readonly path: string, private readonly source: { savedProbes(): SavedProbe[] },
+  /** The day tally the last load() found (null without one). */
+  loadedDay: DayTally | null = null;
+  constructor(private readonly path: string, private readonly source: { savedProbes(): SavedProbe[]; today?(): DayTally },
     private readonly log?: (event: string, fields: Record<string, unknown>) => void) {}
 
   /**
@@ -103,6 +113,7 @@ export class ProbeSnapshot {
     }
     const decoded = decodeProbes(text);
     if ('error' in decoded) { this.log?.('probes_ignored', { reason: decoded.error }); return []; }
+    this.loadedDay = decoded.day;
     return decoded.probes.filter(s => (!tracked || tracked.has(s.token)) && Date.parse(s.probe.at) <= nowMs + 60_000);
   }
 
@@ -111,7 +122,7 @@ export class ProbeSnapshot {
     if (this.writing) return 0;
     this.writing = true;
     try {
-      const { text, kept } = encodeProbes(this.source.savedProbes(), nowSec);
+      const { text, kept } = encodeProbes(this.source.savedProbes(), nowSec, this.source.today?.());
       mkdirSync(dirname(this.path), { recursive: true });
       await writeFile(`${this.path}.tmp`, text); await rename(`${this.path}.tmp`, this.path);
       return kept;
@@ -121,7 +132,7 @@ export class ProbeSnapshot {
   /** At shutdown: write now, before the process exits (through its own temporary file, so a background save still
    *  writing cannot interleave with it). */
   saveSync(nowSec = Math.floor(Date.now() / 1000)): number {
-    const { text, kept } = encodeProbes(this.source.savedProbes(), nowSec);
+    const { text, kept } = encodeProbes(this.source.savedProbes(), nowSec, this.source.today?.());
     mkdirSync(dirname(this.path), { recursive: true });
     writeFileSync(`${this.path}.exit.tmp`, text); renameSync(`${this.path}.exit.tmp`, this.path);
     return kept;

@@ -15,7 +15,7 @@ export function DocumentHeader({ page, skipTo, children }: { page: "Docs" | "Whi
       </a>
       {children}
       <nav aria-label="EKO navigation">
-        {page === "Docs" ? <a href="/site/whitepaper.html">Whitepaper</a> : <a href="/site/docs.html">Docs</a>}
+        {page === "Docs" ? <a href="/whitepaper">Whitepaper</a> : <a href="/docs">Docs</a>}
         <a href="/radar">Terminal ↗</a>
       </nav>
     </header>

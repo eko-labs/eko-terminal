@@ -46,8 +46,8 @@ describe('Radar contract-driven row and trade slots', () => {
     expect(day).toContain('Vol 24h<b class="num">$18K</b>');
     expect(day).toContain('>+21.5%</span>');
     expect(day).not.toContain('htile-usual');
-    for (const html of [hour, day]) expect(html).toContain('Market cap<b class="num">$2.50M</b>');
-    expect(renderHot({ ...coin, unavailable: ['marketCap'] })).toContain('Market cap<b class="num"><span class="muted availability" aria-label="Not checked yet"');
+    for (const html of [hour, day]) expect(html).toContain('Market cap</span><span class="lbl-short" aria-hidden="true">MC</span><b class="num">$2.50M</b>');
+    expect(renderHot({ ...coin, unavailable: ['marketCap'] })).toContain('MC</span><b class="num"><span class="muted availability" aria-label="Not checked yet"');
   });
   it('keeps trading unavailable without configuration and never emits a fabricated quote',()=>{
     const html=renderToStaticMarkup(<TradePanel coin={row.address} priceUsd={row.priceUsd}/>); expect(html).toContain('Trading configuration unavailable.'); expect(html).toContain('disabled=""'); expect(html).not.toContain('Expected received'); expect(html).not.toContain('≈');

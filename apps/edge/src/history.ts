@@ -8,6 +8,16 @@ import type { Level, PlaybookId, Verdict } from '@eko/shared';
 type VerdictLevel = Verdict['level'];
 
 /**
+ * The sell check behind a honeypot refusal, kept as it ran so anyone can run it again: one buy-then-sell round trip of
+ * the open probe contract in a single eth_call pinned to `block` (method sell-check-1, packages/chain sell-check.ts),
+ * `sizeWei` of the quote in, along `routeId` (a Pons curve or a Uniswap v4 pool). Amounts are the probe's own.
+ */
+export interface Refusal {
+  method: string; routeId: string; block: string; sizeWei: string; status: string; reason: string | null;
+  spentWei: string | null; returnedWei: string | null; exitCostPct: number | null; revert: string | null;
+}
+
+/**
  * EKO's memory on Elysium: one SQLite file (Node's built-in driver, no server). It keeps what outlives the tracker's
  * 24-hour window and nothing heavier: one row per launch (deployer, pool, first and strongest verdict), outcomes at
  * 1 h and 24 h, a few measured features per launch (for calibration), and who funded each wallet we looked at.
@@ -46,7 +56,7 @@ export class HistoryStore {
       launch: p(`INSERT INTO launches(token,launchpad,deployer,pool_id,created_block,created_ts,tx,name,symbol,supply) VALUES(?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(token) DO UPDATE SET name=coalesce(excluded.name,name), symbol=coalesce(excluded.symbol,symbol), pool_id=coalesce(pool_id,excluded.pool_id)`),
       get: p('SELECT * FROM launches WHERE token=?'),
-      verdict: p('UPDATE launches SET first_level=coalesce(first_level,?), first_at=coalesce(first_at,?), level=?, matches=?, source=? WHERE token=?'),
+      verdict: p('UPDATE launches SET first_level=coalesce(first_level,?), first_at=coalesce(first_at,?), level=?, matches=?, source=?, refusal=coalesce(refusal,?) WHERE token=?'),
       swaps: p('UPDATE launches SET swaps=max(coalesce(swaps,0),?) WHERE token=?'),
       outcome: p('INSERT INTO outcomes(token,horizon,outcome,at,detail) VALUES(?,?,?,?,?) ON CONFLICT(token,horizon) DO UPDATE SET outcome=excluded.outcome, at=excluded.at, detail=excluded.detail'),
       outcomesOf: p('SELECT horizon,outcome,detail FROM outcomes WHERE token=?'),
@@ -88,6 +98,12 @@ export class HistoryStore {
       // Dumps now need at least 1% of supply sold: measured again.
       this.db.exec(`DELETE FROM outcomes WHERE detail NOT LIKE '%insidersSoldShare%'; PRAGMA user_version=4;`);
     }
+    if (version < 5) {
+      // The sell check behind a honeypot refusal, kept from now on (Refusal). Refusals recorded before have none.
+      const cols = (this.db.prepare('PRAGMA table_info(launches)').all() as { name: string }[]).map(c => c.name);
+      if (!cols.includes('refusal')) this.db.exec('ALTER TABLE launches ADD COLUMN refusal TEXT');
+      this.db.exec('PRAGMA user_version=5;');
+    }
   }
 
   close() { this.db.close(); }
@@ -104,13 +120,15 @@ export class HistoryStore {
   }
   setSwaps(token: string, swaps: number) { this.st.swaps!.run(swaps, lc(token)); }
 
-  /** A verdict for the coin: the first one is kept, the level is the latest, matches keep each check's strongest level. */
-  recordVerdict(token: string, level: VerdictLevel, matches: { id: PlaybookId; level: Level }[], atSec: number, source: 'live' | 'replay') {
+  /** A verdict for the coin: the first one is kept, the level is the latest, matches keep each check's strongest level,
+   *  and the sell check behind its first honeypot refusal is kept as it ran. */
+  recordVerdict(token: string, level: VerdictLevel, matches: { id: PlaybookId; level: Level }[], atSec: number, source: 'live' | 'replay', refusal: Refusal | null = null) {
     const prior = this.launch(token);
     if (!prior) return;
     const strongest = new Map(prior.matches.map(m => [m.id, m.level]));
     for (const m of matches) if ((LEVEL_RANK[m.level] ?? 0) > (LEVEL_RANK[strongest.get(m.id) ?? 'clear'] ?? 0)) strongest.set(m.id, m.level);
-    this.st.verdict!.run(level, atSec, level, JSON.stringify([...strongest].map(([id, l]) => ({ id, level: l }))), prior.source === 'live' ? 'live' : source, lc(token));
+    this.st.verdict!.run(level, atSec, level, JSON.stringify([...strongest].map(([id, l]) => ({ id, level: l }))), prior.source === 'live' ? 'live' : source,
+      refusal ? JSON.stringify(refusal) : null, lc(token));
   }
 
   launch(token: string): StoredLaunch | null {

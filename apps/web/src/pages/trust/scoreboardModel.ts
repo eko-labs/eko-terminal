@@ -41,3 +41,31 @@ export function collapsePendingCalls(rows: readonly ScoreboardRow[]) {
   return { rows: kept, earlier };
 }
 
+
+/** What became of a called coin in the 24 hours after the call, in words: why a call graded hit or miss. */
+export function outcomeText(row: ScoreboardRow): string | null {
+  const sold = row.detail.insidersSoldPct;
+  switch (row.detail.outcome) {
+    case 'honeypot': return 'Became a honeypot';
+    case 'rugged': return 'Rugged: insiders sold into a fall of 90% or more';
+    case 'dumped': return typeof sold === 'number' ? `Insiders sold ${sold}% of their coins in the first hour` : 'Insiders dumped in the first hour';
+    case 'survived': return 'No rug, honeypot or insider dump in 24 hours';
+    default: return null;
+  }
+}
+
+const short = (hex: string) => hex.length > 14 ? `${hex.slice(0, 8)}…${hex.slice(-4)}` : hex;
+/** The sell check behind a refusal, as the record keeps it: null for a refusal recorded before checks were kept. */
+export function refusalCheck(row: ScoreboardRow): { block: number; route: string; routeAddress: string | null; result: string; revert: string | null } | null {
+  const block = row.detail.sellCheckBlock, route = row.detail.sellCheckRoute;
+  if (typeof block !== 'number' || typeof route !== 'string') return null;
+  const [venue, id = ''] = route.split(':');
+  const routeLabel = venue === 'pons_curve' ? `Pons curve ${short(id)}` : venue === 'uniswap_v4' ? `Uniswap v4 pool ${short(id)}` : venue === 'uniswap_v3' ? `Uniswap v3 pool ${short(id)}` : short(route);
+  const loss = row.detail.sellCheckLossPct;
+  const result = row.detail.sellCheckResult === 'sell_reverted' ? 'the sell reverted'
+    : row.detail.sellCheckResult === 'returns_under_5pct' ? `the sell returned under 5% of the buy${typeof loss === 'number' ? ` (${loss}% lost)` : ''}` : 'the sell failed';
+  const revert = row.detail.sellCheckResult === 'sell_reverted' && typeof row.detail.sellCheckRevert === 'string' && row.detail.sellCheckRevert.length > 2 ? short(row.detail.sellCheckRevert) : null;
+  return { block, route: routeLabel, routeAddress: venue === 'pons_curve' && /^0x[0-9a-fA-F]{40}$/.test(id) ? id : null, result, revert };
+}
+/** Where anyone can read the sell check's code and run it again at the same block. */
+export const SELL_CHECK_SOURCE = 'https://github.com/eko-labs/eko-terminal/blob/main/packages/chain/src/simulation/sell-check.ts';

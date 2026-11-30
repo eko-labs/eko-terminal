@@ -39,9 +39,9 @@ export const CHAIN_COPY_BY_CHAIN = {
     title: 'Robinhood Chain · chain ID 4663',
     network: 'Robinhood Chain',
     blueChipListing: 'Recognised elsewhere: a CoinGecko listing with a Robinhood Chain contract (chain 4663). Listing data from CoinGecko.',
-    radarIntro: 'Every live coin on Robinhood Chain, from Pons launches to Uniswap pools, checked by the guard, most traded first.',
+    radarIntro: 'Every live Pons, Pangea and long.xyz coin on Robinhood Chain, on its curve or in its Uniswap v4 pool, checked by the guard, most traded first.',
     feedIntro: 'Trades, Fast Scans, playbook alerts and Ghost Reports across Robinhood Chain, as they happen.',
-    pairsIntro: 'Every Pons launch and new Uniswap pool on Robinhood Chain gets a Fast Scan before it gets a Trade button.',
+    pairsIntro: 'Every new Pons, Pangea and long.xyz coin on Robinhood Chain gets a Fast Scan before it gets a Trade button.',
     pairs: {
       new: { sub: 'Under 30% of the way to graduation, newest first', about: 'Pairs still on the Pons bonding curve, and coins that launched straight into a Uniswap pool. A Pons launch starts with a decaying anti-sniper tax.' },
       near_grad: { sub: '30% of the way or more, closest first', about: 'A Pons coin trades on its bonding curve until the curve fills. At 100% it graduates: its liquidity moves to a Uniswap v4 pool with the Pons hook. The guard rescans at graduation.' },

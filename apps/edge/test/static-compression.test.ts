@@ -25,6 +25,20 @@ function dists() {
 }
 
 describe('static serving and compression', () => {
+  it('sends guessed product paths to Radar and guessed API paths to the real API', async () => {
+    const app = buildServer(edge, dists());
+    for (const url of ['/terminal', '/app']) {
+      const res = await app.inject({ url });
+      expect(res.statusCode).toBe(301);
+      expect(res.headers.location).toBe('/radar');
+    }
+    const api = await app.inject({ url: '/api/radar' });
+    expect(api.statusCode).toBe(404);
+    expect(api.headers['content-type']).toMatch(/json/);
+    expect(api.json().message).toContain('/v1/radar');
+    expect((await app.inject({ url: '/radar' })).statusCode).toBe(200);
+  });
+
   it('picks br, then gzip, and honours q=0', () => {
     expect(pickEncoding('gzip, deflate, br')).toBe('br');
     expect(pickEncoding('gzip')).toBe('gzip');
@@ -73,18 +87,69 @@ describe('static serving and compression', () => {
     expect(JSON.parse(json!)).toEqual((await app.inject({ url: '/v1/config' })).json());
   });
 
-  it('serves the landing documentation and whitepaper as HTML entries', async () => {
+  it('puts the live Radar snapshot in the landing page, escaped, so first paint has no sample flash', async () => {
     const dist = dists();
-    const pages = { 'docs.html': '<title>EKO Docs</title>', 'whitepaper.html': '<title>EKO Whitepaper</title>' };
-    for (const [file, title] of Object.entries(pages)) writeFileSync(join(dist.landingDist, file), title);
+    writeFileSync(join(dist.landingDist, 'index.html'), '<!doctype html><head><title>EKO</title><!--eko:head--></head><body></body>');
+    const mockCoin = {
+      token: '0x168661C52E5922288dFb2b3f323b6Cf90eb21e18' as const,
+      symbol: 'STRAT',
+      name: 'Strategy <Coin>',
+      creator: '0x0000000000000000000000000000000000000001' as const,
+      block: 100,
+      ts: 1_795_000_000,
+      supply: 1_000_000_000n * 10n ** 18n,
+      trades: [],
+      holders: new Map(),
+      firstMinBought: new Map(),
+      graduated: false,
+      launchpad: 'pons' as const,
+    };
+    const liveEdge = {
+      chain: loadChain('robinhood'),
+      tracker: { coins: new Map([[mockCoin.token.toLowerCase(), mockCoin]]), head: 120n, cursor: 120n, feed: [] },
+      ctx: () => ({ head: 120, nowSec: 1_795_000_100, hypeUsd: 3000, chain: loadChain('robinhood').profile }),
+      assessment: () => undefined,
+      cachedLevel: () => 'monitor',
+      today: () => ({ assessed: 12, honeypotsRefused: 2 }),
+      probes: new Map(),
+    } as unknown as Edge;
+    const app = buildServer(liveEdge, dist);
+    try {
+      const page = (await app.inject({ url: '/' })).payload;
+      const json = /<script id="eko-radar" type="application\/json">(.*?)<\/script>/.exec(page)?.[1];
+      expect(json).toBeDefined();
+      expect(json).not.toContain('<');
+      const parsed = JSON.parse(json!);
+      expect(parsed.rows).toHaveLength(1);
+      expect(parsed.rows[0].symbol.text).toBe('STRAT');
+      expect(parsed.rows[0].name.text).toBe('Strategy Coin');
+      expect(parsed.totals.evaluatedToday).toBe(12);
+    } finally {
+      await app.close();
+      rmSync(dirname(dist.landingDist), { recursive: true, force: true });
+    }
+  });
+
+  it('serves the landing documentation and whitepaper at both clean slugs and /site/*.html', async () => {
+    const dist = dists();
+    const pages = [
+      { slug: 'docs', file: 'docs.html', title: '<title>EKO Docs</title>' },
+      { slug: 'whitepaper', file: 'whitepaper.html', title: '<title>EKO Whitepaper</title>' },
+    ];
+    for (const { file, title } of pages) writeFileSync(join(dist.landingDist, file), title);
     const app = buildServer(edge, dist);
     try {
-      for (const [file, title] of Object.entries(pages)) {
-        const response = await app.inject({ url: `/site/${file}` });
-        expect(response.statusCode).toBe(200);
-        expect(response.headers['content-type']).toMatch(/^text\/html/);
-        expect(response.headers['cache-control']).toBe('no-cache');
-        expect(response.payload).toBe(title);
+      for (const { slug, file, title } of pages) {
+        for (const url of [`/${slug}`, `/site/${file}`]) {
+          const response = await app.inject({ url });
+          expect(response.statusCode).toBe(200);
+          expect(response.headers['content-type']).toMatch(/^text\/html/);
+          expect(response.headers['cache-control']).toBe('no-cache');
+          expect(response.payload).toBe(title);
+        }
+        const slash = await app.inject({ url: `/${slug}/` });
+        expect(slash.statusCode).toBe(301);
+        expect(slash.headers.location).toBe(`/${slug}`);
       }
     } finally {
       await app.close();

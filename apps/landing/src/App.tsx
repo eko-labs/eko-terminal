@@ -10,6 +10,7 @@ import EkoBento from "./sections/EkoBento";
 import IntroGate from "./IntroGate";
 import FAQ from "./sections/FAQ";
 import TokenBar from "./sections/TokenBar";
+import RadarCaption from "./sections/RadarCaption";
 import "./eko.css";
 
 function Landing() {
@@ -21,10 +22,7 @@ function Landing() {
       <TokenBar />
       <main>
         <Hero />
-        <p className="dashboard-caption">
-          EKO Radar · Sample snapshot{" "}
-          <a href="/radar">Explore EKO's terminal ↗</a>
-        </p>
+        <RadarCaption link />
         <SignalGrid />
         <Senses />
         <Harness />
@@ -37,7 +35,7 @@ function Landing() {
         <FAQ />
         <div id="explore" className="eko-closing">
           <CTA />
-          <p className="dashboard-caption">EKO Radar · Sample snapshot</p>
+          <RadarCaption />
         </div>
       </main>
       <Footer />
