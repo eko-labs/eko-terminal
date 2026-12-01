@@ -103,16 +103,37 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     registerAgentRoutes(app, agents, auth, { mcpUrl: (req) => `${req.protocol}://${req.headers['x-forwarded-host'] ?? req.headers.host}/mcp`, ...(opts.onApproval ? { onApproval: opts.onApproval } : {}), ...(activity ? { activity } : {}) });
   } else app.get('/v1/me', async (_req, reply) => fail(reply, 401, 'wallet_auth_required', `Accounts are not open on EKO for ${chain.name} yet.`));
 
-  // The radar list is the same for every visitor and building it judges up to 100 coins, which takes seconds when their
-  // verdicts are due (measured 3.5 s after a quiet spell). So it is shared: a list under RADAR_FRESH_MS old is served as
-  // is; an older one, up to RADAR_STALE_MS, is served at once while one rebuild runs after the response has gone out;
-  // only a missing or very old list is built while the visitor waits.
+  // Yield periodically during multi-coin builds so HTTP routes (/health, /, static assets) never freeze behind a rebuild.
+  const yieldLoop = () => new Promise<void>(r => setImmediate(r));
+
+  // The radar list is the same for every visitor and building it judges up to 100 coins, which can take seconds when
+  // verdicts are due. So it is shared and built cooperatively: a list under RADAR_FRESH_MS old is served as is; an
+  // older one, up to RADAR_STALE_MS, is served at once while one background rebuild runs; only a missing or very old
+  // list is awaited by API visitors (landing "/" never blocks).
   const RADAR_FRESH_MS = 3_000, RADAR_STALE_MS = 60_000;
-  let radarCache: { at: number; body: ReturnType<typeof buildRadar> } | null = null, radarJob: Promise<ReturnType<typeof buildRadar>> | null = null;
-  const rebuildRadar = (defer: boolean) => radarJob ??= new Promise<ReturnType<typeof buildRadar>>((done, failed) => {
-    const run = () => { try { const body = buildRadar(); radarCache = { at: Date.now(), body }; done(body); } catch (e) { failed(e); } };
-    if (defer) setTimeout(run, 0); else run();
-  }).finally(() => { radarJob = null; });
+  type RadarBody = { rows: RadarRow[]; cursor: null; delayedSec: number; totals: { coins: number; clear: number; monitor: number; pending: number; danger: number; evaluatedToday: number; honeypotsRefused: number } };
+  let radarCache: { at: number; body: RadarBody } | null = null, radarJob: Promise<RadarBody> | null = null;
+  const buildRadarAsync = async (): Promise<RadarBody> => {
+    const ctx = edge.ctx();
+    const top = ranked().slice(0, LIMIT);
+    const rows: RadarRow[] = [];
+    for (let i = 0; i < top.length; i++) {
+      if (i > 0 && i % 10 === 0) await yieldLoop();
+      const c = top[i]!;
+      rows.push(radarRow(c, edge.assessment(c.token), ctx, i + 1));
+    }
+    // Counts use each coin's last verdict: recomputing every coin's verdict per request stalls the server.
+    const levels = [...edge.tracker.coins.values()].map(c => edge.cachedLevel(c.token));
+    const count = (l: string) => levels.filter(x => x === l).length;
+    return { rows, cursor: null, delayedSec: 0, totals: { coins: levels.length, clear: count('clear'), monitor: count('monitor'), pending: count('pending'),
+      danger: count('danger'), evaluatedToday: edge.today().assessed, honeypotsRefused: edge.today().honeypotsRefused } };
+  };
+  const rebuildRadar = (defer: boolean) => radarJob ??= (async () => {
+    if (defer) await yieldLoop();
+    const body = await buildRadarAsync();
+    radarCache = { at: Date.now(), body };
+    return body;
+  })().finally(() => { radarJob = null; });
   const radar = async () => {
     const age = radarCache ? Date.now() - radarCache.at : Infinity;
     if (radarCache && age < RADAR_FRESH_MS) return current(radarCache.body);
@@ -134,13 +155,20 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     return Object.keys(extras).length ? { ...row, extras } : row;
   };
   // The MCP coins tool's list: the Radar's order (most traded in the last hour, quiet coins newest first) over the
-  // COINS_POOL first coins, built like the Radar list (shared by every agent, rebuilt after the reply once stale).
+  // COINS_POOL first coins, built like the Radar list (shared by every agent, rebuilt cooperatively once stale).
   const COINS_FRESH_MS = 10_000, COINS_STALE_MS = 120_000;
   let coinsCache: { at: number; rows: RadarRow[] } | null = null, coinsJob: Promise<RadarRow[]> | null = null;
-  const rebuildCoins = (defer: boolean) => coinsJob ??= new Promise<RadarRow[]>((done, failed) => {
-    const run = () => { try { const ctx = edge.ctx(), rows = ranked().slice(0, COINS_POOL).map((c, i) => withExtras(c, radarRow(c, edge.assessment(c.token), ctx, i + 1))); coinsCache = { at: Date.now(), rows }; done(rows); } catch (e) { failed(e); } };
-    if (defer) setTimeout(run, 0); else run();
-  }).finally(() => { coinsJob = null; });
+  const rebuildCoins = (defer: boolean) => coinsJob ??= (async () => {
+    if (defer) await yieldLoop();
+    const ctx = edge.ctx(), pool = ranked().slice(0, COINS_POOL), rows: RadarRow[] = [];
+    for (let i = 0; i < pool.length; i++) {
+      if (i > 0 && i % 10 === 0) await yieldLoop();
+      const c = pool[i]!;
+      rows.push(withExtras(c, radarRow(c, edge.assessment(c.token), ctx, i + 1)));
+    }
+    coinsCache = { at: Date.now(), rows };
+    return rows;
+  })().finally(() => { coinsJob = null; });
   const coinRows = async () => {
     const age = coinsCache ? Date.now() - coinsCache.at : Infinity;
     if (coinsCache && age < COINS_FRESH_MS) return coinsCache.rows;
@@ -153,15 +181,6 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   const mcp = registerMcp(app, { edge, coinRows, watch, ...(activity ? { activity } : {}), ...(opts.store ? { store: opts.store } : {}), ...(agents ? { agents } : {}), ...(opts.trading ? { trading: opts.trading } : {}),
     extras: (c) => { const row = withExtras(c, {}) as { extras?: Record<string, unknown> }; return row.extras; } });
 
-  const buildRadar = () => {
-    const ctx = edge.ctx();
-    const rows = ranked().slice(0, LIMIT).map((c, i) => radarRow(c, edge.assessment(c.token), ctx, i + 1));
-    // Counts use each coin's last verdict: recomputing every coin's verdict per request stalls the server.
-    const levels = [...edge.tracker.coins.values()].map(c => edge.cachedLevel(c.token));
-    const count = (l: string) => levels.filter(x => x === l).length;
-    return { rows, cursor: null, delayedSec: 0, totals: { coins: levels.length, clear: count('clear'), monitor: count('monitor'), pending: count('pending'),
-      danger: count('danger'), evaluatedToday: edge.today().assessed, honeypotsRefused: edge.today().honeypotsRefused } };
-  };
   app.get('/v1/radar', radar);
   app.get('/v2/radar', radar);
   // One coin's row, for its page (it needs only this, not the 100-row list): from the shared list when the coin is on
@@ -176,20 +195,51 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   app.get<{ Params: { address: string } }>('/v1/radar/:address', oneRow);
   app.get<{ Params: { address: string } }>('/v2/radar/:address', oneRow);
 
-  app.get<{ Querystring: { stage?: string } }>('/v2/pairs', async (req) => {
-    const ctx = edge.ctx(), stage = (req.query.stage ?? 'new') as PairRow['column'];
-    // Pick the column's coins first (cheap), then build rows (each computes a verdict) for the page only.
+  // Shared stale-while-revalidate cache per New pairs column: /pairs fires all three stages at once, so caching and
+  // yielding cooperatively keeps /v2/pairs fast without freezing the event loop behind 100 synchronous assessments.
+  const PAIRS_FRESH_MS = 3_000, PAIRS_STALE_MS = 60_000;
+  type PairsBody = { rows: PairRow[]; cursor: null; delayedSec: number; today: { launches: number; medianFirstScanSec: number | null; refused: number } };
+  const pairsCache = new Map<string, { at: number; body: PairsBody }>();
+  const pairsJobs = new Map<string, Promise<PairsBody>>();
+  const buildPairsAsync = async (stage: PairRow['column']): Promise<PairsBody> => {
+    const ctx = edge.ctx();
+    // Pick the column's coins first (cheap), then build rows (each computes a verdict) cooperatively for the page only.
     // New: newest first. About to graduate: closest to the line first. Graduated: latest graduation first.
     const order = stage === 'near_grad' ? (a: CoinState, b: CoinState) => (progressBps(b, ctx) ?? 0) - (progressBps(a, ctx) ?? 0) || b.ts - a.ts
       : stage === 'migrated' ? (a: CoinState, b: CoinState) => (b.graduatedTs ?? b.ts) - (a.graduatedTs ?? a.ts) : (a: CoinState, b: CoinState) => b.ts - a.ts;
-    const rows = [...edge.tracker.coins.values()].filter(c => pairColumn(c, ctx) === stage).sort(order).slice(0, LIMIT)
-      .map(c => pairRow(c, edge.assessment(c.token), ctx));
-    const today = [...edge.tracker.coins.values()].filter(c => ctx.nowSec - c.ts < 86_400);
+    const allCoins = [...edge.tracker.coins.values()];
+    const picked = allCoins.filter(c => pairColumn(c, ctx) === stage).sort(order).slice(0, LIMIT);
+    const rows: PairRow[] = [];
+    for (let i = 0; i < picked.length; i++) {
+      if (i > 0 && i % 10 === 0) await yieldLoop();
+      const c = picked[i]!;
+      rows.push(pairRow(c, edge.assessment(c.token), ctx));
+    }
+    const today = allCoins.filter(c => ctx.nowSec - c.ts < 86_400);
     // From each coin's first check (kept across restarts), not its latest: a restart re-checks every coin, and a
     // restored day-old coin read as 'first scanned' hours after launch (the median jumped to ~6.5 h after a deploy).
     const firstScan = today.map(c => c.firstScanSec !== undefined && c.firstScanSec >= 0 ? c.firstScanSec - c.ts : null).filter((v): v is number => v !== null && v >= 0).sort((a, b) => a - b);
     return { rows, cursor: null, delayedSec: 0, today: { launches: today.length, medianFirstScanSec: firstScan.length ? Math.round(firstScan[Math.floor(firstScan.length / 2)]!) : null,
       refused: edge.today().honeypotsRefused } };
+  };
+  const rebuildPairs = (stage: PairRow['column'], defer: boolean) => {
+    const existing = pairsJobs.get(stage);
+    if (existing) return existing;
+    const job = (async () => {
+      if (defer) await yieldLoop();
+      const body = await buildPairsAsync(stage);
+      pairsCache.set(stage, { at: Date.now(), body });
+      return body;
+    })().finally(() => { pairsJobs.delete(stage); });
+    pairsJobs.set(stage, job);
+    return job;
+  };
+  app.get<{ Querystring: { stage?: string } }>('/v2/pairs', async (req) => {
+    const stage = (req.query.stage ?? 'new') as PairRow['column'];
+    const hit = pairsCache.get(stage), age = hit ? Date.now() - hit.at : Infinity;
+    if (hit && age < PAIRS_FRESH_MS) return hit.body;
+    if (hit && age < PAIRS_STALE_MS) { void rebuildPairs(stage, true).catch(() => undefined); return hit.body; }
+    return rebuildPairs(stage, false);
   });
 
   // The header search box: a ticker or name among the coins the edge follows, best match first (exact address, exact
@@ -363,14 +413,33 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
       const inlineRadar = async () => {
         if (!edge.tracker) return '';
         try {
-          const body = await radar();
-          if (!body.rows.length) return '';
+          if (radarCache) {
+            if (Date.now() - radarCache.at >= RADAR_FRESH_MS) void rebuildRadar(true).catch(() => undefined);
+            const body = current(radarCache.body);
+            if (!body.rows.length) return '';
+            const payload = { rows: body.rows.slice(0, 24), totals: body.totals };
+            return `<script id="eko-radar" type="application/json">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>`;
+          }
+          if (!edge.tracker.coins.size) return '';
+          // Cold cache: wait briefly (at most 150ms) so fast builds & first-paint checks get live rows without ever stalling "/".
+          const body = await Promise.race([
+            rebuildRadar(false).then(b => current(b)),
+            new Promise<null>(r => setTimeout(() => r(null), 150)),
+          ]);
+          if (!body?.rows.length) return '';
           const payload = { rows: body.rows.slice(0, 24), totals: body.totals };
           return `<script id="eko-radar" type="application/json">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script>`;
         } catch {
           return '';
         }
       };
+      // Warm radarCache once tracked coins are present so the first landing visitor gets inline data without waiting.
+      const warmTimer = setInterval(() => {
+        if (radarCache) { clearInterval(warmTimer); return; }
+        if (edge.tracker.coins.size > 0) { clearInterval(warmTimer); void rebuildRadar(true).catch(() => undefined); }
+      }, 1000);
+      warmTimer.unref();
+      app.addHook('onClose', async () => clearInterval(warmTimer));
       app.get('/', async (_req, reply) => {
         const script = await inlineRadar();
         const doc = script && landingFile.includes('<!--eko:head-->')

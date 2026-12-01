@@ -66,7 +66,7 @@ function Inspector() {
         </div>
       </div>
       <div className="sg-echo-mark" aria-hidden="true">
-        <img src={ekoMark} alt="" />
+        <img src={ekoMark} alt="" loading="lazy" decoding="async" />
       </div>
       <div className="sg-verdict" aria-live="polite">
         <div className="sg-verdict-top">
@@ -115,7 +115,9 @@ export default function SignalGrid() {
     [paused, setPaused] = useState(false);
   const reduced = useReducedMotion();
   const inView = useInView(frame, { amount: 0.15 });
+  const nearSection = useInView(frame, { once: true, margin: "200px 0px" });
   const covered = useIntroCovered();
+  const loadMedia = nearSection && !covered;
   useEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -129,14 +131,15 @@ export default function SignalGrid() {
     const el = video.current;
     if (!el) return;
     // Held while the opening animation covers the page: nobody sees it, and it is the page's heaviest download.
-    if (inView && !covered && !paused && !reduced) void el.play().catch(() => {});
+    if (inView && loadMedia && !paused && !reduced) void el.play().catch(() => {});
     else el.pause();
-  }, [inView, covered, paused, reduced]);
+  }, [inView, loadMedia, paused, reduced]);
   return (
     <section
       id="discover"
       ref={frame}
       className="signal-grid"
+      data-load-media={loadMedia || undefined}
       aria-label="Explore how an EKO signal forms"
     >
       <div
@@ -149,9 +152,9 @@ export default function SignalGrid() {
             muted
             loop
             playsInline
-            preload="metadata"
-            poster={`${import.meta.env.BASE_URL}media/eko-signal-field.webp`}
-            src={`${import.meta.env.BASE_URL}media/eko-signal-field.mp4`}
+            preload="none"
+            poster={loadMedia ? `${import.meta.env.BASE_URL}media/eko-signal-field.webp` : undefined}
+            src={loadMedia && !reduced ? `${import.meta.env.BASE_URL}media/eko-signal-field.mp4` : undefined}
           />
           <div className="sg-video-vignette" />
         </div>
@@ -207,7 +210,7 @@ export default function SignalGrid() {
               style={{ left: p.x, top: p.y, transform: `rotate(${i * 90}deg)` }}
               key={i}
             >
-              <img src={ekoMark} alt="" />
+              <img src={ekoMark} alt="" loading="lazy" decoding="async" />
             </div>
           ))}
         </div>

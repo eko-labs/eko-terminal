@@ -169,14 +169,12 @@ export function usePlacement(cardRef: RefObject<HTMLDivElement | null>, rect: Re
     if (!card) return;
     if (!rect) {
       card.dataset.side = 'center';
-      card.style.left = '';
-      card.style.top = '';
+      card.style.transform = '';
       return;
     }
     const p = place(rect, card.offsetWidth, card.offsetHeight, prefer);
     card.dataset.side = p.side;
-    card.style.left = `${Math.round(p.left)}px`;
-    card.style.top = `${Math.round(p.top)}px`;
+    card.style.transform = `translate3d(${Math.round(p.left)}px, ${Math.round(p.top)}px, 0)`;
     card.style.setProperty('--arrow', `${Math.round(p.arrow)}px`);
   }, [rect, prefer, cardRef, ...deps]);
 }

@@ -2,6 +2,7 @@ import { getAddress } from 'viem';
 import type { CoinCard, FlowActivity, FlowTrade, FlowWallet } from '@eko/shared';
 import type { CoinState } from './tracker.js';
 import { BURN_SINKS } from './burn.js';
+import { activityKey, usdBucket } from './memo.js';
 
 /**
  * Buy and sell flow per window, measured from what the edge keeps for every coin: its trades (side, native amount,
@@ -63,7 +64,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function flowActivity(c: CoinState, window: FlowWindow, ctx: FlowContext, opts: { detail?: boolean; excluded?: readonly string[] } = {}): FlowActivity | null {
   if (!ctx.hypeUsd) return null;
   const memoKey = `${window}:${opts.detail ? 1 : 0}`;
-  const sig = `${c.trades.length}:${c.trades.at(-1)?.tx ?? ''}:${c.flows.length}:${ctx.nowSec}:${ctx.hypeUsd}:${opts.excluded?.join(',') ?? ''}`;
+  const sig = `${activityKey(c)}:${Math.floor(ctx.nowSec / 5)}:${usdBucket(ctx.hypeUsd)}:${opts.excluded?.join(',') ?? ''}`;
   const memo = MEMO.get(c)?.get(memoKey);
   if (memo && memo.sig === sig) return memo.value;
   const value = measure(c, window, ctx.nowSec, ctx.hypeUsd, opts);

@@ -10,6 +10,7 @@ import type { FunderTracer } from './funders.js';
 import { FEATURE_POINTS, HORIZON_SEC } from './outcomes.js';
 import type { ViewContext } from './views.js';
 import { rankCoins } from './rank.js';
+import { activityKey, usdBucket } from './memo.js';
 import type { DayTally, SavedProbe } from './probe-snapshot.js';
 
 export interface EdgeOptions {
@@ -87,13 +88,13 @@ export class Edge {
 
   ctx(): ViewContext { return { nowSec: Math.floor(this.opts.now() / 1000), head: Number(this.tracker.head), hypeUsd: this.hype.latest, openMcapHype: this.tracker.openMcapHype,
     native: this.chain.profile.native, nearGradBps: this.chain.profile.nearGradBps, imageOf: this.opts.imageOf }; }
-  /** The coin's verdict now: memoised until it trades or transfers, the native coin's price moves or a minute passes. */
+  /** Reuse the verdict while its probe, activity, native/USD price bucket and time bucket hold. */
   assessment(token: string): Assessment | undefined {
     const k = token.toLowerCase(), probed = this.probes.get(k), coin = this.tracker.coins.get(k);
     if (!probed || !coin) return undefined;
     // Time-based checks matter most in a coin's first hour: past it, a verdict is recomputed every 10 minutes at most.
     const ctx = this.ctx(), bucket = ctx.nowSec - coin.ts < 3600 ? 60 : 600;
-    const memo = `${probed.at}:${coin.flows.length}:${coin.trades.length}:${ctx.hypeUsd}:${Math.floor(ctx.nowSec / bucket)}`;
+    const memo = `${probed.at}:${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}:${Math.floor(ctx.nowSec / bucket)}`;
     const hit = this.judged.get(k);
     if (hit?.key === memo) return hit.a;
     const store = this.opts.memory?.store;

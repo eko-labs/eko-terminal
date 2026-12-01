@@ -15,11 +15,11 @@ export default function FlightRecorder() {
   const video = useRef<HTMLVideoElement>(null);
   const reduced = useReducedMotion();
   const inView = useInView(section, { margin: "200px 0px 200px 0px" });
+  const nearSection = useInView(section, { once: true, margin: "800px 0px" });
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const [failed, setFailed] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string>();
-  const [requested, setRequested] = useState(false);
   const [settled, setSettled] = useState(Boolean(reduced));
   const { scrollYProgress } = useScroll({ target: section, offset: ["start end", "end end"] });
   const side = useTransform(scrollYProgress, [0.32, 0.6], ["0%", "3.84%"]);
@@ -34,9 +34,8 @@ export default function FlightRecorder() {
     setSettled(progress > 0.5);
   });
 
-  useEffect(() => { if (inView && !reduced) setRequested(true); }, [inView, reduced]);
   useEffect(() => {
-    if (!requested || reduced) return;
+    if (!nearSection || reduced) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;
     // The unchanged imported server does not support media range requests.
@@ -46,7 +45,7 @@ export default function FlightRecorder() {
       .then(blob => { if (!controller.signal.aborted) { objectUrl = URL.createObjectURL(blob); setVideoUrl(objectUrl); } })
       .catch(error => { if (error.name !== "AbortError") setFailed(true); });
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [requested, reduced]);
+  }, [nearSection, reduced]);
 
   useEffect(() => {
     const element = video.current;
@@ -83,7 +82,7 @@ export default function FlightRecorder() {
       <div className="fr-stage">
         <motion.div className="fr-screen" style={reduced ? undefined : { left: side, right: side, top: vertical, bottom: vertical }}>
           <motion.div className="fr-footage" style={reduced ? undefined : { opacity: fade }}>
-            <video ref={video} src={videoUrl} poster={`${media}eko-flight-recorder-poster.webp`} muted loop playsInline preload="metadata" aria-hidden="true" onLoadedData={() => setFailed(false)} onTimeUpdate={() => { if (!paused && video.current) { const t = video.current.currentTime; setActive(t < 3.5 ? 0 : t < 7 ? 1 : t < 11 ? 2 : 3); } }} onError={() => setFailed(true)} />
+            <video ref={video} src={videoUrl} poster={nearSection ? `${media}eko-flight-recorder-poster.webp` : undefined} muted loop playsInline preload="none" aria-hidden="true" onLoadedData={() => setFailed(false)} onTimeUpdate={() => { if (!paused && video.current) { const t = video.current.currentTime; setActive(t < 3.5 ? 0 : t < 7 ? 1 : t < 11 ? 2 : 3); } }} onError={() => setFailed(true)} />
           </motion.div>
           <div className="fr-shade" />
           <div className="fr-scanlines" aria-hidden="true" />

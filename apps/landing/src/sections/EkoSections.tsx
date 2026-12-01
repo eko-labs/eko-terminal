@@ -331,7 +331,7 @@ export function Harness() {
             <i />
             <i />
             <i />
-            <img src={ekoMark} alt="" />
+            <img src={ekoMark} alt="" loading="lazy" decoding="async" />
           </div>
           <ul>
             {[
@@ -614,7 +614,7 @@ export function MissionControl() {
         <div className="eko-control-art">
           <SignalField mode="orbit" />
           <div className="eko-control-core">
-            <img src={ekoMark} alt="" />
+            <img src={ekoMark} alt="" loading="lazy" decoding="async" />
             <span>EKO</span>
           </div>
           <span className="eko-mono">
@@ -649,7 +649,7 @@ export function Footer() {
       <div className="eko-footer-main">
         <div className="eko-footer-brand">
           <a href="#top" className="eko-brand eko-lockup" aria-label="EKO, back to top">
-            <img src={ekoMark} alt="" />
+            <img src={ekoMark} alt="" loading="lazy" decoding="async" />
             <span className="eko-brand-text">EKO</span>
           </a>
           <p>

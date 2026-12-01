@@ -161,6 +161,7 @@ export default function CTA() {
         {/* wave / dot-pattern glow graphic */}
         <DotMatrix
           src={waveGlow}
+          loading="lazy"
           width={1526}
           height={929}
           crop={WAVE_CROP}
@@ -294,6 +295,7 @@ export default function CTA() {
           <div className="relative pb-10">
           <DotMatrix
             src={waveGlow}
+            loading="lazy"
             width={MOBILE_DESIGN_WIDTH}
             height={MOBILE_WAVE_HEIGHT}
             crop={MOBILE_WAVE_CROP}

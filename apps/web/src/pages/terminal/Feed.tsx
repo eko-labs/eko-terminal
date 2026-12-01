@@ -12,7 +12,7 @@ import { Link } from '../../lib/Link';
 import { useRealtime } from '../../lib/RealtimeContext';
 import { useMedia } from '../../lib/useMedia';
 import { useShell } from '../../store/shell';
-import { FlowBar } from './RadarParts';
+import { FlowBar } from './FlowBar';
 import { formatFeedSize } from '../../lib/format';
 import { feedDescriptionParts, feedGroup, feedRing, FEED_GROUPS, FEED_RING, FeedResponseSchema, flushFeed, receiveFeed, type FeedBuffer, type FeedGroup } from './pairsFeedModel';
 import { useTerminalWindow } from './terminalWindow';

@@ -78,7 +78,7 @@ function Scene({
 function Orb({ small = false }: { small?: boolean }) {
   return (
     <span className={`ps-orb ${small ? "small" : ""}`} aria-hidden="true">
-      <img src={ekoMark} alt="" />
+      <img src={ekoMark} alt="" loading="lazy" decoding="async" />
     </span>
   );
 }
@@ -457,6 +457,7 @@ export function Harness() {
           transition={{ duration: 0.85 }}
           className="ps-stage ps-policy-stage"
         >
+          <img className="ps-stage-backdrop" src="/site/media/eko-signal-field.webp" alt="" loading="lazy" decoding="async" />
           <div className="ps-stage-tags">
             <span>Position limits</span>
             <span>Approval policy</span>
@@ -677,6 +678,7 @@ export function LoopLab() {
           transition={{ duration: 0.85, delay: 0.15 }}
           className={`ps-stage ps-replay-stage ps-step-${step}`}
         >
+          <img className="ps-stage-backdrop" src="/site/media/eko-signal-field.webp" alt="" loading="lazy" decoding="async" />
           <div className="ps-glass ps-replay-base ps-floating">
             <WindowBar title="EKO / strategy workspace" badge="Loop Lab" />
             <div className="ps-replay-head">

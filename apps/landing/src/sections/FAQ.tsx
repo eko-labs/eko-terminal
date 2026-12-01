@@ -30,7 +30,7 @@ export default function FAQ() {
           <span className="bento-badge"><i />The EKO field guide</span>
           <h2 id="faq-heading">Good questions.<br /><span className="bento-muted">Clear answers.</span></h2>
           <p>A closer look at the system,<br />and your place in it.</p>
-          <div className="faq-art" aria-hidden="true"><span className="faq-bracket" /><span className="faq-question-mark">?</span><img src={ekoMark} alt="" /><span className="faq-art-caption">CONTEXT BEFORE ACTION</span></div>
+          <div className="faq-art" aria-hidden="true"><span className="faq-bracket" /><span className="faq-question-mark">?</span><img src={ekoMark} alt="" loading="lazy" decoding="async" /><span className="faq-art-caption">CONTEXT BEFORE ACTION</span></div>
           <a className="faq-terminal" href="/radar">Explore the terminal <span>↗</span></a>
         </header>
         <div className="faq-questions">

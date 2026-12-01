@@ -458,11 +458,13 @@
   overflow: hidden;
   box-shadow: inset 0 1px 0 #bfe4fb0a;
 }
-.ps-stage:before {
-  content: "";
+.ps-stage-backdrop {
   position: absolute;
   inset: 0;
-  background: url("/site/media/eko-signal-field.webp") center/cover;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
   opacity: 0.32;
   z-index: -1;
 }

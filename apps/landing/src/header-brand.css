@@ -1,7 +1,7 @@
 /* The hosted site's Ague Thin face falls back to Outfit (see public/fonts/OFL-Outfit.txt). */
 @font-face {
   font-family: 'Ague Thin';
-  src: url('../public/fonts/AgueThin-Thin.woff2') format('woff2'), url('../public/fonts/outfit-latin.woff2') format('woff2');
+  src: url('/site/fonts/AgueThin-Thin.woff2') format('woff2'), url('/site/fonts/outfit-latin.woff2') format('woff2');
   font-weight: 100;
   font-style: normal;
   font-display: swap;

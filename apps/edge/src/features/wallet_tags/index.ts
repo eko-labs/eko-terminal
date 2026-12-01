@@ -1,6 +1,7 @@
 import { isAddress } from 'viem';
 import type { Feature, FeatureContext } from '../index.js';
 import type { CoinState } from '../../tracker.js';
+import { activityKey, usdBucket } from '../../memo.js';
 import { markersBetween, walletTags, type FundingLookup, type WalletTags } from './tags.js';
 
 /**
@@ -11,7 +12,7 @@ import { markersBetween, walletTags, type FundingLookup, type WalletTags } from 
 /** Markers per reply: the chart draws fewer still per view (the web side caps them). */
 export const MAX_MARKERS = 1500;
 
-/** One computation per coin until it trades or transfers, the price moves or a minute passes. */
+/** One computation per coin until activity changes, the price crosses a bucket or a minute passes. */
 const memo = new WeakMap<CoinState, { key: string; value: WalletTags }>();
 
 export function register({ app, edge, store }: Pick<FeatureContext, 'app' | 'edge' | 'store'>) {
@@ -20,7 +21,7 @@ export function register({ app, edge, store }: Pick<FeatureContext, 'app' | 'edg
     return f ? { funder: f.funder, fundedTs: f.fundedTs, hub: f.funder ? store.isHub(f.funder) : false } : undefined;
   } : undefined;
   const tagsOf = (coin: CoinState): WalletTags => {
-    const ctx = edge.ctx(), key = `${coin.trades.length}:${coin.flows.length}:${ctx.hypeUsd}:${Math.floor(ctx.nowSec / 60)}`;
+    const ctx = edge.ctx(), key = `${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}:${Math.floor(ctx.nowSec / 60)}`;
     const hit = memo.get(coin);
     if (hit?.key === key) return hit.value;
     const value = walletTags(coin, { excluded: edge.chain.excluded(coin), sniperBlocks: edge.chain.profile.sniperBlocks,

@@ -63,13 +63,36 @@ export function installSegmentDither() {
   catch { /* no canvas: the even grid stays */ }
 }
 
+let ditherInstalled = false;
 export function installDither(){
- if(typeof document==='undefined')return;
- const run=()=>{const root=document.documentElement.style;
-  for(const key of Object.keys(FIELDS) as TextureKind[]){const ember=key==='de'||key==='dw',K=ember?EMBER_K:SHIMMER_K,[w,h]=SIZES[key];
-   for(let tier=1;tier<=3;tier++)for(let f=0;f<(reducedMotion()?1:FRAMES[tier]);f++)root.setProperty(`--${key}-${tier}-${f}`,`url(${texture(w,h,FIELDS[key](K[tier],f,tier),ember?EMBER:HOT)})`);}};
- let cancelled=false;const work=()=>{if(!cancelled)run();};
- const idle=typeof window.requestIdleCallback==='function';
- const handle=idle?window.requestIdleCallback(work):window.setTimeout(work,200);
- return()=>{cancelled=true;if(idle)window.cancelIdleCallback(handle);else window.clearTimeout(handle);};
+ if(typeof document==='undefined'||ditherInstalled)return;
+ ditherInstalled=true;
+ const root=document.documentElement.style,still=reducedMotion();
+ // Render frame 0 of each kind first so resting textures appear right away, then stream animation frames in small
+ // cooperative slices (~10ms each) so the main thread never stalls on initial page load.
+ const jobs:Array<()=>void>=[];
+ for(let pass=0;pass<2;pass++){
+  for(const key of Object.keys(FIELDS) as TextureKind[]){
+   const ember=key==='de'||key==='dw',K=ember?EMBER_K:SHIMMER_K,[w,h]=SIZES[key];
+   for(let tier=1;tier<=3;tier++){
+    const count=still?1:FRAMES[tier];
+    for(let f=pass===0?0:1;f<(pass===0?1:count);f++){
+     jobs.push(()=>root.setProperty(`--${key}-${tier}-${f}`,`url(${texture(w,h,FIELDS[key](K[tier],f,tier),ember?EMBER:HOT)})`));
+    }
+   }
+  }
+ }
+ let i=0;
+ const idle=typeof window!=='undefined'&&typeof window.requestIdleCallback==='function';
+ const schedule=(fn:(d?:IdleDeadline)=>void)=>{if(idle)window.requestIdleCallback(fn);else window.setTimeout(()=>fn(),16);};
+ const step=(deadline?:IdleDeadline)=>{
+  const start=performance.now();
+  while(i<jobs.length){
+   try{jobs[i++]!();}catch{return;}
+   if((deadline&&deadline.timeRemaining()<6)||performance.now()-start>=10)break;
+  }
+  if(i<jobs.length)schedule(step);
+ };
+ schedule(step);
+ return()=>{};
 }

@@ -58,6 +58,7 @@ function smoothstep(e0: number, e1: number, x: number) {
 export default function DotMatrix({
   src,
   video = false,
+  loading = 'eager',
   width,
   height,
   crop,
@@ -79,6 +80,7 @@ export default function DotMatrix({
 }: {
   src: string
   video?: boolean
+  loading?: 'eager' | 'lazy'
   width: number
   height: number
   /** region of the source (in source px) to show; default = object-cover */
@@ -148,12 +150,11 @@ export default function DotMatrix({
       mask.height = rows
     }
 
-    let source: HTMLImageElement | HTMLVideoElement | null = null
+    const source = video ? document.createElement('video') : new Image()
     let sourceReady = false
     let disposed = false
 
     function sourceSize() {
-      if (!source) return { w: 0, h: 0 }
       if (source instanceof HTMLVideoElement) return { w: source.videoWidth, h: source.videoHeight }
       return { w: source.naturalWidth, h: source.naturalHeight }
     }
@@ -172,7 +173,7 @@ export default function DotMatrix({
     }
 
     function sample() {
-      if (!source || !sctx) return
+      if (!sctx) return
       const c = resolveCrop()
       sctx.clearRect(0, 0, sampler.width, sampler.height)
       sctx.save()
@@ -240,31 +241,26 @@ export default function DotMatrix({
       mctx.globalCompositeOperation = 'source-over'
     }
 
-    if (video) {
-      const v = document.createElement('video')
-      v.src = src
-      v.muted = true
-      v.loop = true
-      v.playsInline = true
-      v.autoplay = true
-      v.crossOrigin = 'anonymous'
-      v.addEventListener('loadeddata', () => {
+    source.crossOrigin = 'anonymous'
+    if (source instanceof HTMLVideoElement) {
+      source.muted = true
+      source.loop = true
+      source.playsInline = true
+      source.autoplay = true
+      source.addEventListener('loadeddata', () => {
         sourceReady = true
       })
-      source = v
     } else {
-      const img = new Image()
-      img.decoding = 'async'
-      img.crossOrigin = 'anonymous'
-      img.onload = () => {
+      source.decoding = 'async'
+      source.onload = () => {
         if (disposed) return
         sourceReady = true
         sample()
         dirty = true
       }
-      img.src = src
-      source = img
     }
+    // Both responsive layouts are mounted. Only the displayed hero needs its video immediately.
+    if (loading === 'eager' && canvas.getClientRects().length) source.src = src
 
     // pointer state, in design px relative to the canvas
     const pointer = { x: -9999, y: -9999, sx: -9999, sy: -9999, inside: false }
@@ -487,6 +483,7 @@ export default function DotMatrix({
     const io = new IntersectionObserver(
       ([entry]) => {
         visible = entry.isIntersecting
+        if (visible && !source.hasAttribute('src')) source.src = src
         if (source instanceof HTMLVideoElement) {
           if (!visible) source.pause()
         }
@@ -523,7 +520,7 @@ export default function DotMatrix({
         source.load()
       }
     }
-  }, [src, video, width, height, crop, cropBasis, flipX, pitch, gain, threshold, dotScale, radius, sweepOnEnter, ambient, autoSweepMs, litOnly, backdrop, backdropFade])
+  }, [src, video, loading, width, height, crop, cropBasis, flipX, pitch, gain, threshold, dotScale, radius, sweepOnEnter, ambient, autoSweepMs, litOnly, backdrop, backdropFade])
 
   return <canvas ref={canvasRef} className={className} style={{ width, height, display: 'block', ...style }} />
 }

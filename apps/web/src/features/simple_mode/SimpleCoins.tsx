@@ -35,15 +35,15 @@ function keepTrading(old: readonly RadarRow[], next: RadarRow[]): RadarRow[] {
 const changeOf = (r: RadarRow) => (r.unavailable?.includes('change') ? null : r.change1hPct);
 
 /** Busy right now: Full's Hot cards, in plain words. The last hour's busiest, else the day's when the hour is quiet. */
-function Busy({ rows }: { rows: RadarRow[] }) {
+function Busy({ rows, loading = false }: { rows: RadarRow[]; loading?: boolean }) {
   const { coins, window } = useMemo(() => {
     const hour = hottest(rows, 3, '1h');
     return hour.length ? { coins: hour, window: '1h' as HotWindow } : { coins: hottest(rows, 3, '24h'), window: '24h' as HotWindow };
   }, [rows]);
-  if (!coins.length) return null;
-  return <section className="hot-strip sv-busy" aria-labelledby="sv-busy-h">
+  if (!coins.length && !loading) return null;
+  return <section className="hot-strip sv-busy" aria-labelledby="sv-busy-h" aria-busy={loading}>
     <div className="sec-head"><h2 id="sv-busy-h">Busy right now</h2><span className="sub hot-description">The coins people are trading most {window === '1h' ? 'this hour' : 'today'}. Busy is not the same as safe.</span></div>
-    <div className="hot-grid">{coins.map(c => {
+    <div className="hot-grid">{coins.length ? coins.map(c => {
       const { volume, change } = hotMetrics(c, window);
       return <Link key={c.address} to={`/coin/${c.address}`} className={`htile ${markClass(marking(c))}`}>
         <span className="htile-top"><span className="htile-sym"><Ticker symbol={c.symbol} address={c.address} /></span><AnswerChip answer={answerFor(c)} /></span>
@@ -54,7 +54,7 @@ function Busy({ rows }: { rows: RadarRow[] }) {
           <span>Moved<b className={`num${(change ?? 0) > 0 ? ' up' : ''}`}>{change === undefined ? '—' : moveText(change, '')}</b></span>
         </span>
       </Link>;
-    })}</div>
+    }) : [0, 1, 2].map(i => <div key={i} className="htile htile-skel skel" aria-hidden="true" />)}</div>
   </section>;
 }
 
@@ -96,13 +96,13 @@ export default function SimpleCoins() {
   return <div className="shell-page radar sv-page sv-coins">
     <div className="page-head">
       <div><h1>Coins</h1><p>New coins on the chain. EKO checks every one, so you can see in a word if it looks safe.</p></div>
-      {rows.length > 0 && <dl className="head-stats sv-counts">
+      <dl className="head-stats sv-counts" aria-busy={loading && !rows.length}>
         {([['ok', 'Look OK', 'good'], ['careful', 'Be careful', 'watch'], ['dont', "Don't buy", 'bad']] as const).map(([k, label, tone]) =>
-          <div key={k}><dt>{label}</dt><dd><span className="num">{counts[k]}</span><PixelGauge pct={counts[k] / rows.length * 100} tone={tone} columns={18} /></dd></div>)}
-      </dl>}
+          <div key={k}><dt>{label}</dt><dd><span className="num">{rows.length ? counts[k] : '—'}</span><PixelGauge pct={rows.length ? counts[k] / rows.length * 100 : 0} tone={tone} columns={18} /></dd></div>)}
+      </dl>
     </div>
     <div data-walk="search" className="sv-search-wrap"><CoinSearch /></div>
-    <Busy rows={rows} />
+    <Busy rows={rows} loading={loading && !rows.length} />
     <section aria-labelledby="sv-all-h">
       <div className="sec-head"><h2 id="sv-all-h">All coins</h2>
         <div className="end"><label className="sv-toggle">

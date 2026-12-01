@@ -114,6 +114,8 @@ function IconWithBrackets({
       <span className={`${tick} bottom-0 right-0 border-b border-r`} />
       <img
         src={icon}
+        loading="lazy"
+        decoding="async"
         alt=""
         width={24}
         height={24}
@@ -436,6 +438,7 @@ function EkoBentoMobile() {
               <div className="relative h-[176px] w-full overflow-hidden">
                 <DotMatrix
                   src={cardTexture}
+                  loading="lazy"
                   width={MOBILE_CARD_WIDTH}
                   height={MOBILE_CARD_HEIGHT}
                   crop={MOBILE_UPTIME_CROP}
@@ -518,6 +521,7 @@ function EkoBentoMobile() {
               <div className="relative h-[176px] w-full overflow-hidden border-t border-white/10">
                 <DotMatrix
                   src={cardTexture}
+                  loading="lazy"
                   width={MOBILE_CARD_WIDTH}
                   height={MOBILE_CARD_HEIGHT}
                   crop={MOBILE_ACCESS_CROP}
@@ -544,6 +548,8 @@ function EkoBentoMobile() {
             {/* bottom comb divider */}
             <motion.img
               src={combDivider}
+              loading="lazy"
+              decoding="async"
               alt=""
               className="mt-[32px] w-full"
               style={{ height: 32 }}
@@ -655,6 +661,7 @@ export default function EkoBento() {
             >
               <DotMatrix
                 src={cardTexture}
+                loading="lazy"
                 width={338}
                 height={350}
                 crop={UPTIME_CROP}
@@ -771,6 +778,7 @@ export default function EkoBento() {
             >
               <DotMatrix
                 src={cardTexture}
+                loading="lazy"
                 width={350}
                 height={350}
                 crop={ACCESS_CROP}
@@ -794,6 +802,8 @@ export default function EkoBento() {
             {/* bottom comb divider */}
             <motion.img
               src={combDivider}
+              loading="lazy"
+              decoding="async"
               alt=""
               className="absolute"
               style={{ left: 0, top: 943, width: CONTENT_WIDTH, height: 40 }}

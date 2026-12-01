@@ -304,6 +304,8 @@
     aspect-ratio: auto;
     min-height: 680px;
     margin-top: 32px;
+  }
+  .signal-grid[data-load-media] {
     background: #000 url("/site/media/eko-signal-field.webp") center/cover;
   }
   .sg-scene {

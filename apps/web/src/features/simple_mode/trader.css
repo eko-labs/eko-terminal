@@ -45,7 +45,7 @@
 
 /* EKO's strip: three columns on one grid, divided by rules: the verdict and its reasons, the EKO score, the key facts.
    The plate carries the band's tone along its top edge and in a faint wash; the verdict is a solid dithered plate. */
-.sv-strip{--tone:var(--muted);--tone-ink:var(--ink);position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(220px,.85fr) minmax(0,1.2fr);margin:0 0 var(--sv-gap);border:1px solid color-mix(in srgb,var(--tone) 38%,var(--rule2));border-radius:var(--sv-radius);background:linear-gradient(180deg,color-mix(in srgb,var(--tone) 9%,transparent),transparent 70%),var(--panel);box-shadow:inset 0 2px 0 var(--tone);overflow:hidden}
+.sv-strip{--tone:var(--muted);--tone-ink:var(--ink);position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(220px,.85fr) minmax(0,1.2fr);min-height:212px;margin:0 0 var(--sv-gap);border:1px solid color-mix(in srgb,var(--tone) 38%,var(--rule2));border-radius:var(--sv-radius);background:linear-gradient(180deg,color-mix(in srgb,var(--tone) 9%,transparent),transparent 70%),var(--panel);box-shadow:inset 0 2px 0 var(--tone);overflow:hidden}
 .sv-strip:not(.has-score){grid-template-columns:minmax(0,1.5fr) minmax(0,1.2fr)}
 .sv-strip-ok{--tone:var(--accent);--tone-ink:var(--brand-ink)}
 .sv-strip-careful{--tone:var(--monitor);--tone-ink:var(--brand-ink)}

@@ -5,6 +5,7 @@ import type { Alert } from '@eko/shared';
 import { toUntrusted, UNTRUSTED_LIMITS } from '@eko/untrusted';
 import { limiter } from '../../accounts.js';
 import { tradeWallets } from '../../flow-stats.js';
+import { activityKey, usdBucket } from '../../memo.js';
 import type { Trade } from '../../market.js';
 import { assertStorage, StorageFull } from '../../storage-guard.js';
 import type { CoinState } from '../../tracker.js';
@@ -194,7 +195,7 @@ export function setup(ctx: FeatureContext, opts: DevSellOptions = {}) {
     if (!isAddress(address, { strict: false })) return fail(reply, 400, 'bad_request', 'Not an address.');
     const coin = edge.tracker.coin(address);
     if (!coin) return fail(reply, 404, 'not_found', `EKO follows ${edge.chain.profile.text.launches} from the last 24 hours on ${edge.chain.profile.name}; this coin is not one of them yet.`);
-    const c = edge.ctx(), key = `${coin.trades.length}:${coin.flows.length}:${c.hypeUsd}:${Math.floor(c.nowSec / 60)}`, hit = coinMemo.get(coin);
+    const c = edge.ctx(), key = `${activityKey(coin)}:${usdBucket(c.hypeUsd)}:${Math.floor(c.nowSec / 60)}`, hit = coinMemo.get(coin);
     const value = hit?.key === key ? hit.value : coinView(coin);
     coinMemo.set(coin, { key, value });
     return { version: 2, coin: getAddress(coin.token), asOfBlock: c.head, native: edge.chain.profile.native, minShare: ROW_MIN_SHARE, ...value };
