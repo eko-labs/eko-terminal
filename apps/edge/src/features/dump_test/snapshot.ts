@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { DumpReply } from './index.js';
 
@@ -57,6 +57,27 @@ export function encodeDumps(entries: readonly SavedDump[], savedAt: number): { t
   return { text: head + parts.join(',') + tail, kept: parts.length };
 }
 
+/** Cooperative version of `encodeDumps` for background saves: yields between slices so HTTP stays responsive. */
+export async function encodeDumpsAsync(entries: readonly SavedDump[], savedAt: number, sliceMs = 8): Promise<{ text: string; kept: number }> {
+  const head = `{"version":${DUMP_SNAPSHOT_VERSION},"savedAt":${Math.floor(savedAt)},"entries":[`, tail = ']}';
+  const parts: string[] = [];
+  let bytes = head.length + tail.length;
+  let sliceStart = performance.now();
+  for (let i = 0; i < entries.length; i++) {
+    if (parts.length >= MAX_ENTRIES) break;
+    if (i > 0 && performance.now() - sliceStart >= sliceMs) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      sliceStart = performance.now();
+    }
+    const e = entries[i]!;
+    const json = JSON.stringify({ token: e.token.toLowerCase(), at: e.at, reply: e.reply }), size = Buffer.byteLength(json) + 1;
+    if (size > MAX_ENTRY_BYTES) continue;
+    if (bytes + size > MAX_FILE_BYTES) break;
+    parts.push(json); bytes += size;
+  }
+  return { text: head + parts.join(',') + tail, kept: parts.length };
+}
+
 /** The saved figures, or an error naming why the file cannot be used. Malformed entries are dropped one by one. */
 export function decodeDumps(text: string): { savedAt: number; entries: SavedDump[] } | { error: string } {
   let parsed: { version?: unknown; savedAt?: unknown; entries?: unknown };
@@ -93,8 +114,8 @@ export class DumpSnapshot {
     if (this.writing) return 0;
     this.writing = true;
     try {
-      const { text, kept } = encodeDumps(this.source(), nowSec);
-      mkdirSync(dirname(this.path), { recursive: true });
+      const { text, kept } = await encodeDumpsAsync(this.source(), nowSec);
+      await mkdir(dirname(this.path), { recursive: true });
       await writeFile(`${this.path}.tmp`, text); await rename(`${this.path}.tmp`, this.path);
       return kept;
     } finally { this.writing = false; }

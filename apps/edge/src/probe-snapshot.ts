@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Probed } from './assess.js';
 
@@ -80,6 +80,29 @@ export function encodeProbes(entries: readonly SavedProbe[], savedAt: number, da
   return { text: head + parts.join(',') + tail, kept: parts.length };
 }
 
+/** Cooperative version of `encodeProbes` for background saves: yields between slices so HTTP stays responsive. */
+export async function encodeProbesAsync(entries: readonly SavedProbe[], savedAt: number, day?: DayTally, sliceMs = 8): Promise<{ text: string; kept: number }> {
+  const dayPart = day && validDay(day) ? `"day":${JSON.stringify({ day: day.day, assessed: day.assessed, honeypotsRefused: day.honeypotsRefused })},` : '';
+  const head = `{"version":${PROBES_VERSION},"savedAt":${Math.floor(savedAt)},${dayPart}"probes":[`, tail = ']}';
+  const parts: string[] = [];
+  let bytes = head.length + tail.length;
+  let sliceStart = performance.now();
+  for (let i = 0; i < entries.length; i++) {
+    if (parts.length >= MAX_PROBES) break;
+    if (i > 0 && performance.now() - sliceStart >= sliceMs) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      sliceStart = performance.now();
+    }
+    const e = entries[i]!;
+    const s = bounded({ token: e.token.toLowerCase(), trades: e.trades, probe: e.probe });
+    const json = JSON.stringify(s, replacer), size = Buffer.byteLength(json) + 1;
+    if (size > MAX_ENTRY_BYTES) continue;
+    if (bytes + size > MAX_FILE_BYTES) break;
+    parts.push(json); bytes += size;
+  }
+  return { text: head + parts.join(',') + tail, kept: parts.length };
+}
+
 /** The saved checks, or an error naming why the file cannot be used. Malformed entries are dropped one by one. */
 export function decodeProbes(text: string): { savedAt: number; day: DayTally | null; probes: SavedProbe[] } | { error: string } {
   let parsed: { version?: unknown; savedAt?: unknown; day?: unknown; probes?: unknown };
@@ -122,8 +145,8 @@ export class ProbeSnapshot {
     if (this.writing) return 0;
     this.writing = true;
     try {
-      const { text, kept } = encodeProbes(this.source.savedProbes(), nowSec, this.source.today?.());
-      mkdirSync(dirname(this.path), { recursive: true });
+      const { text, kept } = await encodeProbesAsync(this.source.savedProbes(), nowSec, this.source.today?.());
+      await mkdir(dirname(this.path), { recursive: true });
       await writeFile(`${this.path}.tmp`, text); await rename(`${this.path}.tmp`, this.path);
       return kept;
     } finally { this.writing = false; }

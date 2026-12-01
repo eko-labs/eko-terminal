@@ -143,9 +143,12 @@ async function loop() {
   while (!stopping) {
     const started = Date.now();
     // Never before the saved coins are back in memory (the cursor is set just before they are restored).
+    // Serialize the two background snapshots sequentially so they never contend with each other or HTTP.
     if (tracker.cursor > 0n && Date.now() - savedAt >= 60_000) { savedAt = Date.now();
-      if (snapshot) void snapshot.save().catch(error => log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }));
-      if (probeSnapshot) void probeSnapshot.save().catch(error => log('probes_save_failed', { error: String((error as Error).message).slice(0, 160) })); }
+      void (async () => {
+        if (snapshot) await snapshot.save().catch(error => log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }));
+        if (probeSnapshot) await probeSnapshot.save().catch(error => log('probes_save_failed', { error: String((error as Error).message).slice(0, 160) }));
+      })(); }
     try { await tracker.tick(); edge.prune(); void edge.name(); edge.schedule(); edge.warm(); edge.settle(); publish(); void hype.get(); void trading?.reconcile().catch(error => log('reconcile_failed', { error: String((error as Error).message).slice(0, 160) })); }
     catch (error) { log('tick_failed', { error: String((error as Error).message).slice(0, 200) }); }
     await new Promise(r => setTimeout(r, Math.max(250, pollMs - (Date.now() - started))));

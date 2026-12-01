@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { CoinState, Tracker } from './tracker.js';
 
@@ -10,11 +10,51 @@ import type { CoinState, Tracker } from './tracker.js';
  * rebase for running balances such as a Pons curve's reserves).
  */
 const VERSION = 1;
+const CHUNK_ITEMS = 400;
 
 const replacer = (_: string, v: unknown) => typeof v === 'bigint' ? { $n: v.toString() } : v;
 const reviver = (_: string, v: unknown) => v && typeof v === 'object' && '$n' in v && Object.keys(v).length === 1 ? BigInt((v as { $n: string }).$n) : v;
+const yieldLoop = () => new Promise<void>(resolve => setImmediate(resolve));
 
 export function encodeCoins(coins: CoinState[], savedAt: number) { return JSON.stringify({ version: VERSION, savedAt, coins }, replacer); }
+
+async function encodeArrayAsync<T>(items: readonly T[], sliceMs: number): Promise<string> {
+  if (!items.length) return '[]';
+  const chunks: string[] = [];
+  let sliceStart = performance.now();
+  for (let i = 0; i < items.length; i += CHUNK_ITEMS) {
+    if (i > 0 && performance.now() - sliceStart >= sliceMs) { await yieldLoop(); sliceStart = performance.now(); }
+    const slice = items.slice(i, i + CHUNK_ITEMS);
+    const json = JSON.stringify(slice, replacer);
+    chunks.push(json.slice(1, -1));
+  }
+  return `[${chunks.join(',')}]`;
+}
+
+/** Cooperative version of `encodeCoins` for background saves: yields between coins and large trade/flow slices so HTTP stays responsive. */
+export async function encodeCoinsAsync(coins: CoinState[], savedAt: number, sliceMs = 8): Promise<string> {
+  const head = `{"version":${VERSION},"savedAt":${JSON.stringify(savedAt)},"coins":[`;
+  const parts: string[] = [];
+  let sliceStart = performance.now();
+  for (let i = 0; i < coins.length; i++) {
+    if (i > 0 && performance.now() - sliceStart >= sliceMs) { await yieldLoop(); sliceStart = performance.now(); }
+    const coin = coins[i]!;
+    if (coin.flows.length <= CHUNK_ITEMS && coin.trades.length <= CHUNK_ITEMS) {
+      parts.push(JSON.stringify(coin, replacer));
+      continue;
+    }
+    // Snapshot the arrays before yielding so concurrent ticks cannot mutate lengths mid-slice.
+    const flows = coin.flows.slice(), trades = coin.trades.slice();
+    const { flows: _f, trades: _t, ...rest } = coin;
+    const base = JSON.stringify(rest, replacer);
+    const flowsJson = await encodeArrayAsync(flows, sliceMs);
+    const tradesJson = await encodeArrayAsync(trades, sliceMs);
+    parts.push(`${base.slice(0, -1)},"trades":${tradesJson},"flows":${flowsJson}}`);
+    sliceStart = performance.now();
+  }
+  return `${head}${parts.join(',')}]}`;
+}
+
 export function decodeCoins(text: string): CoinState[] {
   const parsed = JSON.parse(text, reviver) as { version?: number; coins?: CoinState[] };
   return parsed.version === VERSION && Array.isArray(parsed.coins) ? parsed.coins : [];
@@ -43,8 +83,9 @@ export class ColumnSnapshot {
     this.writing = true;
     try {
       const coins = this.coins();
-      mkdirSync(dirname(this.path), { recursive: true });
-      await writeFile(`${this.path}.tmp`, encodeCoins(coins, nowSec)); await rename(`${this.path}.tmp`, this.path);
+      const text = await encodeCoinsAsync(coins, nowSec);
+      await mkdir(dirname(this.path), { recursive: true });
+      await writeFile(`${this.path}.tmp`, text); await rename(`${this.path}.tmp`, this.path);
       return coins.length;
     } finally { this.writing = false; }
   }

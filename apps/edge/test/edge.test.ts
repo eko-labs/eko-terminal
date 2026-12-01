@@ -483,6 +483,20 @@ describe('graduation columns across a restart', () => {
     expect(pairColumn(coin, { nowSec: now(), head: launchBlock + 500, hypeUsd: 70 })).toBe('migrated');
     expect(coin.graduatedTs).toBe(saved.ts + 60);
   });
+  it('encodes coins cooperatively in slices and decodes identically to sync encoding', async () => {
+    const { decodeCoins, encodeCoins, encodeCoinsAsync } = await import('../src/snapshot.js');
+    const before = new Tracker(fakeChain(launchBlock + 500), registry, { backfillBlocks: 600, chunk: 100, now });
+    await before.start();
+    const base = before.coin(token)!;
+    const big = {
+      ...base,
+      flows: Array.from({ length: 850 }, (_, i) => ({ ...base.flows[0]!, block: base.block + i, value: BigInt(i + 1) * 10n ** 18n })),
+      trades: Array.from({ length: 450 }, (_, i) => ({ ...base.trades[0]!, block: base.block + i, ts: base.ts + i })),
+    };
+    const syncText = encodeCoins([base, big], 123);
+    const asyncText = await encodeCoinsAsync([base, big], 123, 0);
+    expect(decodeCoins(asyncText)).toEqual(decodeCoins(syncText));
+  });
   it('saves every followed coin, and lets the chain rebase what it restored before the replay', async () => {
     const { ColumnSnapshot } = await import('../src/snapshot.js');
     const { elysiumChain } = await import('../src/chains/elysium/index.js');
