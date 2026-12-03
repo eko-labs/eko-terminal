@@ -546,7 +546,7 @@ export function FlightRecorder() {
         </div>
         <div className="eko-journal-detail" aria-live="polite">
           <div>
-            <span className="eko-mono">SAMPLE JOURNAL / 0{active + 1}</span>
+            <span className="eko-mono">AGENT JOURNAL / 0{active + 1}</span>
             <h3>{journal[active].name}</h3>
             <p>{journal[active].body}</p>
           </div>
@@ -562,7 +562,7 @@ export function FlightRecorder() {
         </div>
       </div>
       <p className="eko-note">
-        Private journals and public verdict receipts have separate visibility.
+        Private journals and public block-stamped checks have separate visibility.
         Agent-reported outcomes may be incomplete.
       </p>
     </section>

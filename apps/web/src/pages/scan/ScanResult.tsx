@@ -62,7 +62,7 @@ export function ScanResultCard({ result }: { result: Result }) {
     {card && guard?.verdict?.mode !== 'active' && <><CoinVerdict verdict={card.verdict} meta={card.meta} /><LegacyCosts card={card} /><section className="panel scan-costs"><h2>{C.flow}</h2>
       <FlowBar flow={card.flow} unavailable={card.meta?.flow?.unavailable || !!card.meta?.flow?.missing?.length} legend /></section>
       {!!Object.values(card.meta ?? {}).some(section => section.unavailable || section.missing?.length) && <p className="scan-gaps">{missingChecks(card.verdict.evaluatedPlaybooks, card.meta)}</p>}
-      <Link onClick={() => useOnboarding.getState().markStep('open_evidence')} className="btn" to={`/receipt/${encodeURIComponent(card.verdict.receipt.id)}`}>{C.receipt}</Link></>}
+      {card.verdict.receipt.status !== 'block_stamped' && !card.verdict.receipt.id.startsWith('pending:') && <Link onClick={() => useOnboarding.getState().markStep('open_evidence')} className="btn" to={`/receipt/${encodeURIComponent(card.verdict.receipt.id)}`}>{C.receipt}</Link>}</>}
     {guard && <><div data-tour="verdict"><GuardCompact verdict={{ version: 2, assessment: guard.verdict }} /></div><GuardCard card={guard} /></>}
     {!card && !guard && <p role="status">{C.unavailable}</p>}
     <AnalysisPolicyNotice /></div>;

@@ -30,8 +30,8 @@ entryPoints:   # canonical eth-infinitism releases; bytecode compared with Ether
 fingerprints:
   unknownRouters: [ { address: TODO, hint: "0x198f7836…6a76" }, { address: TODO, hint: "0x96899…8341" } ]
   orbioCreditExchange: { address: TODO }
-ours:
-  receiptsRegistry:                    # the only new contract of ours at D0 (§14.2)
+ours:                                    # Optional legacy multi-service contract slots; unused by live apps/edge (no custom EKO contracts are deployed or needed)
+  receiptsRegistry:                      # archived multi-service notary contract (unused by live apps/edge)
     address: TODO
     owner: TODO                         # verified registry-owner Safe; public role address
     committer: TODO                     # separate gas-only hot signer; public role address

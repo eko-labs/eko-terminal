@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const ReceiptRefSchema = z.object({
   id: z.string(),
   hash: z.string(),
-  status: z.enum(['pending', 'committed']),
+  status: z.enum(['pending', 'committed', 'block_stamped']),
   batchId: z.number().optional(),
   txHash: z.string().optional(),
 });

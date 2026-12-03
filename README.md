@@ -39,6 +39,11 @@ The live site is one service, [`apps/edge`](apps/edge): it follows its chain's h
 memory, runs the checks and serves the web app ([`apps/web`](apps/web)). The same image builds for either chain:
 `EKO_CHAIN` (`elysium` or `robinhood`) picks it at start-up, and the web app and landing are built for it.
 
+**No custom EKO contracts are deployed or required for the live terminal.** EKO reads chain state and routes wallet
+trades directly against Robinhood Chain's existing Pons, Pangea, long.xyz, and Uniswap v4 contracts. Every graded
+verdict is block-stamped (`asOfBlock`, `receipt.status: "block_stamped"`) with replayable sell-check details rather
+than relying on an on-chain notary registry.
+
 | Path | What is there |
 |---|---|
 | [`apps/edge`](apps/edge) | The live server: chain tracker, checks, graduation, the read API |
@@ -48,8 +53,9 @@ memory, runs the checks and serves the web app ([`apps/web`](apps/web)). The sam
 | [`packages/shared`](packages/shared) | API contracts and feature flags |
 | [`docs`](docs) | Architecture, design and security notes |
 
-Other apps (`apps/server`, `apps/indexer`, `apps/engines` and the rest) are the earlier, larger deployment and are not
-used by the live site.
+Other apps (`apps/server`, `apps/indexer`, `apps/engines`) and `contracts/` (`ReceiptsRegistry`) belong to an earlier,
+larger multi-service design kept in the workspace for tests; they are intentionally not deployed or used by the live
+`ekoterminal.com` service.
 
 ## Running it
 
@@ -70,8 +76,8 @@ The edge's settings are listed at the top of [`apps/edge/src/main.ts`](apps/edge
 
 ## Updates
 
-Features still to come ship behind flags (see [`docs/FLAGS.md`](docs/FLAGS.md)), and land here as they go live:
-leaderboards, referrals, paid plans, Loop Lab backtests, research, perps and Arena.
+Optional modules ship behind feature flags (see [`docs/FLAGS.md`](docs/FLAGS.md)) and are mirrored here only once
+enabled on a live deployment.
 
 ## Security
 

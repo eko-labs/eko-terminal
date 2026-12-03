@@ -170,14 +170,16 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
   };
   const snipers = whole ? findSnipers(coin, excluded, p.tips, chain.profile.sniperBlocks) : undefined;
   const matches = evaluatePlaybooks({ ...sources, ...(snipers ? { snipers } : {}), history: ctx.history ?? { launches: [] } }, chain.profile.playbooks);
-  const receiptId = `pending:${coin.token.toLowerCase()}:${asOfBlock}`;
-  const assembled = assembleVerdict(matches, { coin: coin.token, asOfBlock, receipt: { id: receiptId, hash: keccak256(stringToHex(receiptId)), status: 'pending' } });
   const probeRan = simulations.length > 0;
+  const draftId = `block:${coin.token.toLowerCase()}:${asOfBlock}`;
+  const assembled = assembleVerdict(matches, { coin: coin.token, asOfBlock, receipt: { id: draftId, hash: keccak256(stringToHex(draftId)), status: 'block_stamped' } });
   // A pool the sell check can never run on is graded by the checks that do run (an unreviewed hook already makes such a
   // coin Monitor); with no finding at all it stays Pending, since Clear needs the honeypot check.
   const graded = probeRan || (!!p.sellCheckUnavailable && assembled.level !== 'clear');
   const at = new Date(nowSec * 1000).toISOString();
   const level = (!graded || antiSnipeActive) && assembled.level !== 'danger' ? 'pending' : assembled.level;
+  const receiptId = `${level === 'pending' ? 'pending' : 'block'}:${coin.token.toLowerCase()}:${asOfBlock}`;
+  const receipt = { id: receiptId, hash: keccak256(stringToHex(receiptId)), status: level === 'pending' ? 'pending' as const : 'block_stamped' as const };
   // The level stays what the checks that ran say (pending keeps its meaning for trading). A partial history is named:
   // a machine-readable flag with the time EKO's history starts, and a plain line (first on a Clear level, which clients
   // then show as Partly checked). An older coin that simply trades little gets its context line (never a flag).
@@ -185,7 +187,7 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
   const quiet = marketCapContext(sources, chain.profile.playbooks.fake_mcap);
   const reasons = [...(partial && level === 'clear' ? [partial] : []), ...assembled.reasons, ...(partial && level !== 'clear' ? [partial] : []), ...(quiet ? [quiet] : [])];
   const verdict: Verdict = {
-    ...assembled, reasons,
+    ...assembled, receipt, reasons,
     // Without a probe the required honeypot check has not run: pending, never Clear (antiSnipe is its own reason).
     // Inside an early-buy window the honeypot rule is skipped (the fee is not a trap), so Clear would be unearned.
     level,
