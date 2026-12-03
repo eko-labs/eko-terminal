@@ -44,6 +44,10 @@ function Landing() {
 }
 
 function App() {
+  if (typeof window !== "undefined" && /^#\/(scan|coin|radar|pairs|scoreboard|feed)\b/i.test(window.location.hash)) {
+    window.location.replace(window.location.hash.slice(1));
+    return null;
+  }
   return (
     <MotionConfig reducedMotion="user">
       <IntroGate>

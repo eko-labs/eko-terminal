@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { ScanResult as Result, CoinCard } from '@eko/shared';
 import { GuardCompact } from '../../components/GuardCompact';
 import { AnalysisPolicyNotice } from '../../components/PolicyLinks';
+import { VerifyMath } from '../../components/VerifyMath';
 import { UntrustedText } from '../../components/ui';
 import { SCAN_COPY as C } from '../../copy/scan';
 import { missingChecks } from '../../copy/availability';
+import { launchpadLabel } from '../../copy/chain';
+import { exitMeasured, sellCheckNotAvailable, sellCheckOf } from '../../lib/sellCheck';
 import { Link } from '../../lib/Link';
 import { navigate } from '../../lib/router';
 import { track } from '../../lib/telemetry';
@@ -54,12 +57,17 @@ export function ScanResultCard({ result }: { result: Result }) {
   const card = result.card, guard = result.guardCard;
   useEffect(() => { if (card || guard) useOnboarding.getState().scanRendered(); }, [card, guard]);
   const address = guard?.identity.address ?? card?.identity.address;
+  const sell = card ? sellCheckOf(card) : undefined;
+  const proofBlock = card ? (card.verdict.lastChecked?.block ?? card.verdict.asOfBlock) : undefined;
+  const proofPool = card && card.identity.pools.length === 1 ? card.identity.pools[0] : undefined;
   return <div data-tour="coin-card" onClickCapture={e => {
     const target = (e.target as HTMLElement).closest('summary')?.parentElement;
     if (target?.classList.contains('ev')) useOnboarding.getState().markStep('open_evidence');
   }}>{address && <><h2>$<UntrustedText value={(guard ?? card)!.identity.symbol} /></h2><p className="scan-address">{address}</p><nav className="scan-actions" aria-label={C.result}>
     <Link className="btn btn-primary" to={`/coin/${address}`}>{C.openCoin}</Link><Link className="btn" to="/bags">{C.bags}</Link><Share id={result.id} /></nav></>}
-    {card && guard?.verdict?.mode !== 'active' && <><CoinVerdict verdict={card.verdict} meta={card.meta} /><LegacyCosts card={card} /><section className="panel scan-costs"><h2>{C.flow}</h2>
+    {card && guard?.verdict?.mode !== 'active' && <><CoinVerdict verdict={card.verdict} meta={card.meta} /><LegacyCosts card={card} />
+      {(proofBlock !== undefined || sell) && <section className="panel scan-costs"><VerifyMath address={card.identity.address} block={proofBlock} checkedAt={card.verdict.lastChecked?.at} poolId={proofPool?.poolId ?? proofPool?.address ?? proofPool?.id} launchpad={launchpadLabel(card.identity.launchpad)} sellStatus={sell ?? (card.tradeability.honeypot ? 'refused' : undefined)} exit1kPct={!sellCheckNotAvailable(card) && exitMeasured(card, 'usd1k') ? card.tradeability.exitCostPct.usd1k : undefined} quoteSymbol={card.identity.quoteSymbol ?? card.identity.quoteAsset} /></section>}
+      <section className="panel scan-costs"><h2>{C.flow}</h2>
       <FlowBar flow={card.flow} unavailable={card.meta?.flow?.unavailable || !!card.meta?.flow?.missing?.length} legend /></section>
       {!!Object.values(card.meta ?? {}).some(section => section.unavailable || section.missing?.length) && <p className="scan-gaps">{missingChecks(card.verdict.evaluatedPlaybooks, card.meta)}</p>}
       {card.verdict.receipt.status !== 'block_stamped' && !card.verdict.receipt.id.startsWith('pending:') && <Link onClick={() => useOnboarding.getState().markStep('open_evidence')} className="btn" to={`/receipt/${encodeURIComponent(card.verdict.receipt.id)}`}>{C.receipt}</Link>}</>}

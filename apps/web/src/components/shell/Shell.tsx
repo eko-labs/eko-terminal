@@ -5,6 +5,7 @@ import ekoMark from '../../../../landing/src/assets/eko-mark.svg';
 import '../../../../landing/src/header-brand.css';
 import { BUILT_ON, DYOR, NON_AFFILIATION } from '../../copy';
 import { APP_NAME, SHELL_COPY as C, RISK_OPTIONS } from '../../copy/shell';
+import { PROJECT_LINKS } from '../../copy/trust';
 import type { WsState } from '../../lib/ws';
 import { fetchParsed, MOCKS } from '../../lib/api';
 import { Link } from '../../lib/Link';
@@ -96,7 +97,7 @@ export function PlanChip({ compact = false }: { compact?: boolean }) {
 }
 export function LegalLine({ pageHasAnalysis = false }: { pageHasAnalysis?: boolean }) {
   return <div className="side-legal">
-    <div className="side-legal-row"><Link to="/drops">Drops</Link><span aria-hidden="true">·</span><Link to="/settings">Settings</Link></div>
+    <div className="side-legal-row"><Link to="/drops">Drops</Link><span aria-hidden="true">·</span><Link to="/settings">Settings</Link><span aria-hidden="true">·</span><a href={PROJECT_LINKS.repo} target="_blank" rel="noopener noreferrer">GitHub</a></div>
     <details className="side-legal-fold">
       <summary>Legal</summary>
       <div className="side-legal-body">

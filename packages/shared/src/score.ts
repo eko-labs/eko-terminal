@@ -23,6 +23,9 @@ export const EKO_SCORE_BANDS = Object.freeze({ danger: [0, 39], careful: [40, 69
 export const EKO_SCORE_HARD_DANGER_MAX = 10;
 /** A Clear verdict graded on part of the coin's history only. */
 export const EKO_SCORE_PARTIAL_MAX = 84;
+/** A Clear coin suffering a sharp 1-hour drawdown caps near the bottom of the OK band so crashes never read as 90+. */
+export const EKO_SCORE_SEVERE_DROP_PCT = -60;
+export const EKO_SCORE_SEVERE_DROP_MAX = 75;
 const PARTS: readonly EkoScorePart[] = ['momentum', 'money', 'holders', 'exit'];
 
 /** What each check is called on screen: in the words a trader uses, not the rule's internal name. */
@@ -133,8 +136,8 @@ export const scoreHardDanger = (i: EkoScoreInput) => i.verdict === 'danger'
   && (!!i.hardDanger || i.sellCheck === 'refused' || !!i.playbooks?.some(m => m.id === 'honeypot' && m.level === 'danger'));
 
 /** Why the score sits in its band, in plain words: the verdict's strongest finding. */
-function reasonOf(i: EkoScoreInput, hard: boolean): string | undefined {
-  if (i.verdict === 'clear') return i.historyPartial ? 'Partly checked' : undefined;
+function reasonOf(i: EkoScoreInput, hard: boolean, severeDrop: boolean): string | undefined {
+  if (i.verdict === 'clear') return severeDrop ? 'Sharp 1h drop' : i.historyPartial ? 'Partly checked' : undefined;
   if (hard && i.sellCheck === 'refused') return 'Sell check refused';
   const want = i.verdict === 'danger' ? 'danger' : 'monitor';
   const top = i.playbooks?.find(m => m.level === want) ?? i.playbooks?.find(m => m.level === 'danger' || m.level === 'monitor');
@@ -152,12 +155,15 @@ export function ekoScore(i: EkoScoreInput): EkoScore | undefined {
   const setup = PARTS.reduce((s, p) => s + EKO_SCORE_WEIGHTS[p] * (measured[p] ?? 50), 0);
   const hard = scoreHardDanger(i);
   const band: EkoScoreBand = i.verdict === 'danger' ? 'danger' : i.verdict === 'monitor' ? 'careful' : 'ok';
+  const severeDrop = band === 'ok' && num(i.change1hPct) && i.change1hPct <= EKO_SCORE_SEVERE_DROP_PCT;
   const [low, top] = EKO_SCORE_BANDS[band];
-  const high = hard ? EKO_SCORE_HARD_DANGER_MAX : band === 'ok' && i.historyPartial ? EKO_SCORE_PARTIAL_MAX : top;
+  const high = hard ? EKO_SCORE_HARD_DANGER_MAX
+    : severeDrop ? EKO_SCORE_SEVERE_DROP_MAX
+    : band === 'ok' && i.historyPartial ? EKO_SCORE_PARTIAL_MAX : top;
   // A sell refused on a coin not graded Danger (the checks disagree for a moment) sits at the bottom of its band.
   const place = i.sellCheck === 'refused' && !hard ? 0 : clamp(setup) / 100;
   const value = low + Math.round(place * (high - low));
-  const cappedBy = reasonOf(i, hard);
+  const cappedBy = reasonOf(i, hard, severeDrop);
   return { value, band, cap: high, parts, ...(missing.length ? { missing } : {}), ...(cappedBy ? { cappedBy } : {}) };
 }
 

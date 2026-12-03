@@ -94,6 +94,14 @@ describe('hard danger and partial history', () => {
     expect(ekoScore({ ...strong, verdict: 'clear' })!.cappedBy).toBeUndefined();
   });
 
+  it('caps a Clear coin experiencing a severe 1h crash at 75', () => {
+    const crashed = ekoScore({ ...strong, change1hPct: -94.7, buyUsd1h: 10, sellUsd1h: 90, verdict: 'clear' })!;
+    expect(crashed.band).toBe('ok');
+    expect(crashed.value).toBeLessThanOrEqual(75);
+    expect(crashed.cap).toBe(75);
+    expect(crashed.cappedBy).toBe('Sharp 1h drop');
+  });
+
   it('a refused sell on a coin not graded Danger sits at the bottom of its band', () => {
     expect(ekoScore({ ...strong, verdict: 'monitor', sellCheck: 'refused' })!.value).toBe(40);
   });

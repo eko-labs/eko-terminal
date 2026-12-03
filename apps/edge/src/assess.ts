@@ -1,10 +1,11 @@
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseAbi, stringToHex, type Address, type Hex } from 'viem';
 import type { SellProbe, V4PoolKey } from '@eko/chain';
 import { assembleVerdict, evaluatePlaybooks, marketCapContext, partialHistoryReason, type CardSources, type HistoryView, type Simulation } from '@eko/playbooks';
-import type { PlaybookMatch, Verdict } from '@eko/shared';
+import { EKO_SCORE_SEVERE_DROP_PCT, type PlaybookMatch, type Verdict } from '@eko/shared';
 import type { CoinState, Rpc } from './tracker.js';
 import type { ChainAdapter } from './chains/types.js';
 import { flowStats, type FlowStats, type FunderLookup } from './holders.js';
+import { changePct } from './market.js';
 import { findSnipers, SNIPER_BLOCKS } from './snipers.js';
 import { transferCoverage, type Coverage } from './coverage.js';
 import { flowActivity } from './flow-stats.js';
@@ -179,13 +180,28 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
   const at = new Date(nowSec * 1000).toISOString();
   const level = (!graded || antiSnipeActive) && assembled.level !== 'danger' ? 'pending' : assembled.level;
   const receiptId = `${level === 'pending' ? 'pending' : 'block'}:${coin.token.toLowerCase()}:${asOfBlock}`;
-  const receipt = { id: receiptId, hash: keccak256(stringToHex(receiptId)), status: level === 'pending' ? 'pending' as const : 'block_stamped' as const };
+  const payload = JSON.stringify({
+    schema: 'verdict-1',
+    coin: coin.token.toLowerCase(),
+    asOfBlock,
+    level,
+    playbooks: matches.map(m => [m.id, m.level]),
+    probe: probe ? {
+      block: probe.block, venue: probe.venue, routeId: probe.routeId, status: probe.status,
+      sizeWei: probe.sizeWei, returnedWei: probe.returnedWei, exitCostPct: probe.exitCostPct,
+    } : null,
+  });
+  const receipt = { id: receiptId, hash: keccak256(stringToHex(payload)), status: level === 'pending' ? 'pending' as const : 'block_stamped' as const };
   // The level stays what the checks that ran say (pending keeps its meaning for trading). A partial history is named:
   // a machine-readable flag with the time EKO's history starts, and a plain line (first on a Clear level, which clients
   // then show as Partly checked). An older coin that simply trades little gets its context line (never a flag).
   const partial = whole ? null : partialHistoryReason(coin.ts, history.since);
   const quiet = marketCapContext(sources, chain.profile.playbooks.fake_mcap);
-  const reasons = [...(partial && level === 'clear' ? [partial] : []), ...assembled.reasons, ...(partial && level !== 'clear' ? [partial] : []), ...(quiet ? [quiet] : [])];
+  const drop1h = coin.trades.length >= 2 ? changePct(coin.trades, nowSec - 3600) : 0;
+  const sharpDrop = drop1h <= EKO_SCORE_SEVERE_DROP_PCT
+    ? `Down ${Math.abs(Math.round(drop1h))}% over the last hour — contract checks do not prevent market sell-offs.`
+    : null;
+  const reasons = [...(partial && level === 'clear' ? [partial] : []), ...assembled.reasons, ...(partial && level !== 'clear' ? [partial] : []), ...(quiet ? [quiet] : []), ...(sharpDrop ? [sharpDrop] : [])];
   const verdict: Verdict = {
     ...assembled, receipt, reasons,
     // Without a probe the required honeypot check has not run: pending, never Clear (antiSnipe is its own reason).

@@ -680,6 +680,7 @@ export function Footer() {
           <h2>Explore</h2>
           <a href="/docs">Documentation</a>
           <a href="/whitepaper">Whitepaper</a>
+          <a href="https://github.com/eko-labs/eko-terminal" target="_blank" rel="noopener noreferrer">Open source (GitHub) ↗</a>
           <a href="#faq">FAQ</a>
           <a href="/feed">Signal feed ↗</a>
           <a href="/legal/terms">Terms</a>

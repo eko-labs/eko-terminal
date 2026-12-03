@@ -13,8 +13,8 @@ const DESIGN_HEIGHT = 935
 
 const MOBILE_DESIGN_WIDTH = 420
 
-const navLinks = ['Discover', 'Senses', 'Harness', 'Terminal', 'Docs', 'Whitepaper']
-const navTargets: Record<string, string> = { Discover: '#discover', Senses: '#senses', Harness: '#harness', Terminal: '/radar', Docs: '/docs', Whitepaper: '/whitepaper' }
+const navLinks = ['Discover', 'Senses', 'Harness', 'Terminal', 'Docs', 'Whitepaper', 'GitHub']
+const navTargets: Record<string, string> = { Discover: '#discover', Senses: '#senses', Harness: '#harness', Terminal: '/radar', Docs: '/docs', Whitepaper: '/whitepaper', GitHub: 'https://github.com/eko-labs/eko-terminal' }
 
 function MobileNavLink({ label, onSelect }: { label: string; onSelect: () => void }) {
   const [hovering, setHovering] = useState(false)
@@ -474,7 +474,7 @@ export default function Hero() {
           >EKO</motion.span>
         </div>
 
-        <div className="absolute flex items-center" role="navigation" aria-label="Main navigation" style={{ left: 308, top: 25, width: 520, height: 24 }}>
+        <div className="absolute flex items-center" role="navigation" aria-label="Main navigation" style={{ left: 308, top: 25, width: 610, height: 24 }}>
           {navLinks.map((label, i) => (
             <HoverLine
               key={label}
@@ -485,7 +485,7 @@ export default function Hero() {
               effect="scramble"
               className="absolute whitespace-nowrap text-[16px] text-white/70"
               style={{
-                left: [0, 90, 174, 265, 358, 424][i],
+                left: [0, 90, 174, 265, 358, 424, 530][i],
                 fontFamily: 'var(--font-display)',
                 letterSpacing: '-0.64px',
               }}
