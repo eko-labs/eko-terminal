@@ -27,7 +27,7 @@ import { useWalletState } from '../../lib/walletState';
 import { WalletButton } from '../WalletSlot';
 import { TradeWalletVerification } from './TradeWalletVerification';
 import { useReconnecting } from '../../lib/useReconnecting';
-import { shortTokens, useHolding, useNativeBalance, type Holding } from './useHolding';
+import { shortTokens, useHolding, useNativeBalance, usePositionPnl, type Holding, type PositionPnl } from './useHolding';
 import './trade-panel.css';
 
 const dollars = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 20 })}`;
@@ -99,7 +99,7 @@ const LEGACY_PRESETS = [25, 50, 100, 250];
 const Pencil = () => <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10.8 2.6l2.6 2.6L5.6 13H3v-2.6z" /><path d="M9.2 4.2l2.6 2.6" /></svg>;
 /** Presentational surface exported for offline contract-state fixtures. */
 export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, priceFormat = formatCoinPrice, guard, busy = false, result, confirm = false,
-  changeSide, changeAmount, changeSlippage, acknowledge, submit, retry, verification, sell, buy, amountNote }: {
+  changeSide, changeAmount, changeSlippage, acknowledge, submit, retry, verification, sell, buy, amountNote, pnl, emergencyExit }: {
   gate: PanelGate; tier?: Entitlements['tier']; phase?: PublicConfig['phase']; priceUsd?: number; priceUnavailable?: boolean; priceFormat?: (value: number) => string; guard?: GuardAssessmentV2 | null;
   busy?: boolean; result?: string | null; confirm?: boolean; changeSide: (side: 'buy' | 'sell') => void; changeAmount: (amount: string) => void; changeSlippage: (percent: string) => void;
   acknowledge: () => void; submit: () => void; retry: () => void;
@@ -110,6 +110,10 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
   buy?: BuyControls;
   /** Lines features add under a buy's amount (tradeSlots.tsx), and the largest amount they call sound: buttons above it are marked. */
   amountNote?: { lines: ReactNode; limit: number | null };
+  /** Live unrealized P&L for the connected wallet's current bag, if available. */
+  pnl?: PositionPnl | null;
+  /** One-click switch to Sell 100% when Danger/warning is flagged while holding. */
+  emergencyExit?: () => void;
 }) {
   const [connectOpened, setConnectOpened] = useState(false), [editing, setEditing] = useState<string[] | null>(null);
   const amountId = useId();
@@ -135,7 +139,17 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
   const amountText = (n: number) => unit === 'usd' ? dollars(n) : `${formatNative(n)} ${native}`;
   const sym = sell?.symbol ? ` ${sell.symbol}` : '';
   const held = h && h.tokens !== null && h.tokens > 0 ? h.tokens : null;
-  const holdLine = held !== null && <span className="tp-hold-line">You hold <b>{shortTokens(held)}{sym}</b>{priceUsd ? <> ≈ {formatUsdShort(held * priceUsd)}</> : null}</span>;
+  const pnlBadge = held !== null && pnl && Number.isFinite(pnl.unrealizedPct) && (
+    <span
+      className={`tp-pnl ${pnl.unrealizedPct >= 0 ? 'tp-pnl-up' : 'tp-pnl-down'}`}
+      title={`Unrealized P&L: ${pnl.unrealizedUsd >= 0 ? '+' : '-'}${formatUsdShort(Math.abs(pnl.unrealizedUsd))} vs cost ${formatUsdShort(pnl.costUsd)}`}
+    >
+      {pnl.unrealizedPct >= 0 ? '+' : ''}{pnl.unrealizedPct.toFixed(1)}%
+    </span>
+  );
+  const holdLine = held !== null && <span className="tp-hold-line">You hold <b>{shortTokens(held)}{sym}</b>{priceUsd ? <> ≈ {formatUsdShort(held * priceUsd)}</> : null}{pnlBadge}</span>;
+  const dangerFlagged = q?.guard.decision === 'refuse' || q?.guard.decision === 'warn' || guard?.level === 'high' || (guard as { level?: string } | null | undefined)?.level === 'danger';
+  const showEmergencyExit = held !== null && dangerFlagged && input.side === 'buy';
   const decimals = h?.decimals;
   // The tokens a sell asks for: its share of the bag, or less when the per-trade cap cut it.
   const sellShown = sell ? sell.tokens ?? sellTokens(h!.tokens, sell.pct) : NaN;
@@ -188,6 +202,20 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
     {q && <FeeKey quote={q} phase={phase} />}
     {q && guardLoud && <QuoteGuard quote={q} mode={input.riskMode ?? 'safe'} />}
     {guard && <GuardCompact verdict={{ version: 2, assessment: guard }} />}
+    {showEmergencyExit && (
+      <button
+        type="button"
+        className="btn tp-emergency"
+        disabled={busy}
+        onClick={() => {
+          if (emergencyExit) { emergencyExit(); return; }
+          sell?.changePct('100');
+          changeSide('sell');
+        }}
+      >
+        Danger flagged · Switch to Sell 100%
+      </button>
+    )}
     <p className={`tp-status${!busy && !result && block && block !== C.refused && block !== C.notTraded ? ' sr-only' : ''}`} role={block === C.refused ? 'alert' : 'status'} aria-live={block === C.refused ? 'assertive' : 'polite'}>{busy ? C.busy : result ?? block ?? (needsAck ? C.review : null)}</p>
     {showVerify && <TradeWalletVerification verification={verification} fromTradeConnect={connectOpened} />}
     {!(showVerify && authBlocked) && (block === C.connect && !gate.wallet
@@ -232,6 +260,7 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   const signer = useWalletState(s => s.address) ?? wallet;
   const holding = useHolding(coin, signer ?? undefined, display.priceUsd, heldAt);
   const balance = useNativeBalance(signer ?? undefined, heldAt);
+  const pnl = usePositionPnl(coin, signer ?? undefined, display.priceUsd, nativeUsd ?? nativeLive, holding.tokens, heldAt);
   // The price is taken when the share, the side or the balance changes, never on every tick: a live price would
   // resize the trade, re-quote it and drop a pending confirmation each time it moved.
   const pickPrice = useRef<number | undefined>(undefined), pickKey = useRef('');
@@ -339,6 +368,8 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   const modeSwitch = modes.length > 0 && <div className="tp-modes" role="radiogroup" aria-label="Trade with">{[null, ...modes.map(m => m.label)].map(l => <button type="button" role="radio" key={l ?? 'real'} aria-checked={modeLabel === l} onClick={() => setModeLabel(l)}>{l ?? 'Real'}</button>)}</div>;
   if (altMode) { const Alt = altMode.panel; return <div data-tour="trade" className="tpanel guarded-trade-panel" ref={panel}>{modeSwitch}<Suspense fallback={null}><Alt coin={coin} {...(symbol ? { symbol } : {})} {...(display.priceUsd !== undefined ? { priceUsd: display.priceUsd } : {})} back={() => setModeLabel(null)} /></Suspense></div>; }
   return <div data-tour="trade" className={`tpanel guarded-trade-panel${prefs.quick && side === 'buy' ? ' tp-quick-on' : ''}`} ref={panel}>{modeSwitch}<TradePanelView amountNote={amountNote} gate={gate} tier={tier} phase={config?.phase} {...display} busy={execution.busy} confirm={confirm} result={displayedResult} verification={visible ? execution.adapter?.verification : undefined}
+    pnl={pnl}
+    emergencyExit={() => { reset(); setQuickPending(null); setQuickMsg(null); setSellPct(100); setSide('sell'); }}
     changeSide={v => { reset(); setQuickPending(null); setQuickMsg(null); setSide(v); }} changeAmount={v => { reset(); setQuickPending(null); setQuickMsg(null); setAmount(v === '' ? NaN : Number(v)); }} changeSlippage={v => { reset(); setSlippage(v === '' ? NaN : Math.round(Number(v) * 100)); }}
     sell={{ pct: sellPct, changePct: v => { reset(); setSellPct(v === '' ? NaN : Math.min(100, Math.max(0, Number(v)))); }, holding, capped: sellCapped, tokens: sellTokensAsked, ...(symbol ? { symbol } : {}) }} buy={buy}
     acknowledge={() => { setResult(null); if (review) setReview({ ...review, acknowledged: [...new Set(review.quote!.guard.checks.filter(c => c.status === 'warn').map(c => c.code))] }); else quote.acknowledge(); }} submit={() => void submit()} retry={() => { reset(); quote.refresh(); }} /></div>;

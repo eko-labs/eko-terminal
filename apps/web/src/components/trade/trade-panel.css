@@ -184,3 +184,9 @@
 /* Waiting on a quote or a price: the LED ring and a shimmering line, in the button's own size. */
 .guarded-trade-panel .tp-submit.tp-working{display:flex;align-items:center;justify-content:center;gap:10px}
 .guarded-trade-panel .tp-reading .led{vertical-align:middle;margin:-4px 7px -4px 0}
+/* Live unrealized P&L badge beside the holding line, and 1-click defensive exit banner. */
+.guarded-trade-panel .tp-pnl{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:var(--r1);font:600 11px/1.2 var(--font-num);font-variant-numeric:tabular-nums;vertical-align:baseline}
+.guarded-trade-panel .tp-pnl-up{color:var(--up);background:color-mix(in srgb,var(--up) 14%,transparent);border:1px solid color-mix(in srgb,var(--up) 35%,transparent)}
+.guarded-trade-panel .tp-pnl-down{color:var(--danger);background:var(--danger-bg);border:1px solid color-mix(in srgb,var(--danger) 45%,transparent)}
+.guarded-trade-panel .tp-emergency{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:38px;margin:12px 0 0;padding:8px 12px;border:1px solid var(--danger);border-radius:var(--r2);background:var(--danger-bg);color:var(--danger);font:600 13px/1.2 var(--sans);cursor:pointer}
+.guarded-trade-panel .tp-emergency:hover:not(:disabled){background:var(--danger);color:var(--danger-ink)}

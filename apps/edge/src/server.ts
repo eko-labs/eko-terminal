@@ -27,6 +27,7 @@ import type { BuildInfo } from './build.js';
 import { RelayBusy, relayFromRpc, type RelayClient } from './relay.js';
 import { registerSecurityTxt } from './security-txt.js';
 import { rankCoins } from './rank.js';
+import { positions as positionsOf } from './positions.js';
 
 const fail = (reply: FastifyReply, status: number, error: ErrorCode, message: string) => reply.code(status).send({ error, message });
 const LIMIT = 100, SEARCH_LIMIT = 8;
@@ -327,6 +328,28 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     const window = (['5m', '1h', '24h'].includes(req.query.window ?? '') ? req.query.window : '1h') as '5m' | '1h' | '24h';
     // Measured buy / sell activity, largest wallets and latest trades; the label split stays named missing (views.ts).
     return flowView(coin, edge.ctx(), window, edge.chain.excluded(coin));
+  });
+  app.get<{ Params: { address: string }; Querystring: { wallet?: string } }>('/v1/coins/:address/position', async (req, reply) => {
+    const rawWallet = typeof req.query.wallet === 'string' ? req.query.wallet.trim() : '';
+    if (!isAddress(rawWallet, { strict: false })) return fail(reply, 400, 'bad_request', 'Not a wallet address.');
+    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const wallet = rawWallet.toLowerCase();
+    const ctx = edge.ctx();
+    const book = positionsOf(coin, { excluded: edge.chain.excluded(coin) });
+    const pos = book.wallets.find(w => w.wallet === wallet);
+    return {
+      coin: coin.token,
+      wallet,
+      found: !!pos,
+      spentNative: pos?.spent ?? 0,
+      receivedNative: pos?.received ?? 0,
+      costNative: pos?.cost ?? 0,
+      realizedNative: pos?.realized ?? 0,
+      entryNative: pos?.entry ?? null,
+      buys: pos?.buys ?? 0,
+      sells: pos?.sells ?? 0,
+      nativeUsd: ctx.hypeUsd,
+    };
   });
 
   if (opts.store) registerMemoryRoutes(app, edge, { store: opts.store, ...(opts.historian ? { historian: opts.historian } : {}), ...(opts.funders ? { funders: opts.funders } : {}) });

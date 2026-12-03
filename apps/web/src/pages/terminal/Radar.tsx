@@ -93,11 +93,22 @@ export default function Radar() {
   }, [blueChipOnly]);
   useEffect(() => installDither(), []);
   useEffect(() => { const ac = new AbortController(); void snapshot(ac.signal); return () => ac.abort(); }, [snapshot]);
+  useEffect(() => {
+    if (MOCKS) return;
+    let ac: AbortController | null = null;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      ac?.abort();
+      ac = new AbortController();
+      void snapshot(ac.signal);
+    }, wsState === 'open' ? 60_000 : 15_000);
+    return () => { clearInterval(timer); ac?.abort(); };
+  }, [wsState, snapshot]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => rt?.subscribeBatch('radar', (events) => {
     const at = Date.now(), offset = serverNow() - at;
     // Rows carry their age when sent; "Newest" compares launches on the client clock (see launchedAt).
-    for (const event of events) if (event.kind === 'row_upsert') received.current.set(event.data.address, receivedAt(event.ts, at, offset)); else if (event.kind === 'row_remove') received.current.delete(event.data.address);
+    for (const event of events) if (event.kind === 'row_upsert') received.current.set(event.data.address, receivedAt(event.ts, at, offset)); else if (event.kind === 'row_remove') { received.current.delete(event.data.address); flashAt.current.delete(event.data.address); }
     events.forEach(e => { if (e.kind === 'row_upsert') rememberCoinIdentity(e.data); });
     setRows((old) => applyRadarEvents(old, events)); setLastSeen(at);
     // Record throttle times once in the event handler; React may replay state updaters.

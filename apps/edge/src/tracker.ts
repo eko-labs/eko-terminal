@@ -191,22 +191,30 @@ export class Tracker implements TrackerCore {
   private index(coin: CoinState) { this.link(coin.poolId, coin); if (coin.curve) this.link(coin.curve.address, coin); }
   private unlink(coin: CoinState) { this.byPool.delete(coin.poolId.toLowerCase()); if (coin.curve) this.byPool.delete(coin.curve.address.toLowerCase()); }
 
-  /** Coins saved before a restart (snapshot.ts), put back at start before the backfill runs. */
+  /** Coins saved before a restart (snapshot.ts / snapshot-db.ts), put back at start before the backfill runs. */
   private seeded: CoinState[] = [];
+  private seededCursor: bigint | null = null;
   restored = 0;
   /** Restored coins whose saved trades reach into the replayed span (chain.rebase resets their running balances). */
   private replayed: CoinState[] = [];
-  seed(coins: CoinState[]) { this.seeded = coins; }
+  seed(coins: CoinState[], savedCursor?: bigint | null) { this.seeded = coins; this.seededCursor = savedCursor ?? null; }
 
   async start(): Promise<void> {
     this.head = big(await this.rpc.request({ method: 'eth_blockNumber', params: [] }) as Hex);
-    this.cursor = this.head > BigInt(this.opts.backfillBlocks) ? this.head - BigInt(this.opts.backfillBlocks) : 0n;
+    const defaultCursor = this.head > BigInt(this.opts.backfillBlocks) ? this.head - BigInt(this.opts.backfillBlocks) : 0n;
+    const saved = this.seededCursor; this.seededCursor = null;
+    // Fast resume: when SQLite WAL restored a warm snapshot and a recent cursor within the backfill window, resume from
+    // that cursor (minus a 20-block safety overlap) instead of replaying a full hour of chain logs on every deploy.
+    const fastResume = saved !== null && saved > defaultCursor && saved <= this.head && this.seeded.length >= FULL_WARM_BELOW;
+    const overlap = saved !== null && saved > 20n ? saved - 20n : 0n;
+    this.cursor = fastResume && overlap > defaultCursor ? overlap : defaultCursor;
     const seeded = this.seeded; this.seeded = [];
     this.restored = this.restore(seeded);
     // Only coins that traded inside the replayed span carry balances the replay would count twice.
     if (this.replayed.length && this.chain.rebase) await this.chain.rebase(this.replayed, this.cursor, this.archive);
     // Coins that graduated within the memory window but before this start (none restored for them): their whole history.
-    if (this.chain.graduates && this.cursor > 0n) {
+    // Skipped on fast resume: the warm SQLite snapshot already holds graduated coins up to savedCursor.
+    if (!fastResume && this.chain.graduates && this.cursor > 0n) {
       const span = BigInt(Math.round(this.opts.keepSec / this.opts.blockTimeSec)), from = this.cursor > span ? this.cursor - span : 0n;
       try {
         // The whole window's launches only when the snapshot was missing or nearly empty (a first start, a lost volume):

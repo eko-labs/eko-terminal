@@ -25,8 +25,10 @@ import { PolicyLinks } from '../PolicyLinks';
 import { IconRadar, IconPairs, IconSearch, IconAgent, IconMenu } from '../icons';
 import { navGroups, breadcrumbTrail } from './navigation';
 import { TokenCa } from './TokenCa';
+import { McpQuickstartModal } from './McpQuickstartModal';
 import { HeaderSlots } from '../placeSlots';
 import { navHidden, navLabel, shellHidden, useActiveViews } from '../views';
+import './shell.css';
 
 // A real link, not a router Link: "/" is the landing, served by the host (and by vite.config.ts in dev), not the SPA.
 export function BrandLink({ compact = false }: { compact?: boolean }) {
@@ -96,8 +98,9 @@ export function PlanChip({ compact = false }: { compact?: boolean }) {
   </Link>;
 }
 export function LegalLine({ pageHasAnalysis = false }: { pageHasAnalysis?: boolean }) {
+  const [mcpOpen, setMcpOpen] = useState(false);
   return <div className="side-legal">
-    <div className="side-legal-row"><Link to="/drops">Drops</Link><span aria-hidden="true">·</span><Link to="/settings">Settings</Link><span aria-hidden="true">·</span><a href={PROJECT_LINKS.repo} target="_blank" rel="noopener noreferrer">GitHub</a></div>
+    <div className="side-legal-row"><Link to="/drops">Drops</Link><span aria-hidden="true">·</span><Link to="/settings">Settings</Link><span aria-hidden="true">·</span><a href={PROJECT_LINKS.repo} target="_blank" rel="noopener noreferrer">GitHub</a><span aria-hidden="true">·</span><button type="button" className="side-legal-mcp" onClick={() => setMcpOpen(true)}>Agent MCP</button></div>
     <details className="side-legal-fold">
       <summary>Legal</summary>
       <div className="side-legal-body">
@@ -106,6 +109,7 @@ export function LegalLine({ pageHasAnalysis = false }: { pageHasAnalysis?: boole
         {!pageHasAnalysis && <><p>{BUILT_ON}</p><p>{NON_AFFILIATION}</p><p>{DYOR}</p></>}
       </div>
     </details>
+    <McpQuickstartModal open={mcpOpen} onClose={() => setMcpOpen(false)} />
   </div>;
 }
 function Navigation({ onDone }: { onDone?: () => void }) {

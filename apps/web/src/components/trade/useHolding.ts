@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { erc20Abi, type Address } from 'viem';
-import { MOCKS } from '../../lib/api';
+import { API_BASE, apiUrl, MOCKS } from '../../lib/api';
 import { receiptReadClient } from '../../lib/wallet';
 
 /**
@@ -62,4 +62,79 @@ export function shortTokens(n: number): string {
   if (n >= 1e6) return `${(n / 1e6).toFixed(2).replace(/\.?0+$/, '')}M`;
   if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
   return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+export interface PositionPnl {
+  unrealizedUsd: number;
+  unrealizedPct: number;
+  costUsd: number;
+  realizedUsd: number;
+  buys: number;
+  sells: number;
+}
+
+interface PositionResponse {
+  found: boolean;
+  costNative: number;
+  realizedNative: number;
+  buys: number;
+  sells: number;
+  nativeUsd: number | null;
+}
+
+/**
+ * Live wallet cost basis & unrealized P&L for the current coin, read from the edge's in-memory position book.
+ * Only fetches when a wallet is connected and holds a positive token balance; silently returns null in mock mode
+ * or on 404/error.
+ */
+export function usePositionPnl(
+  coin: string,
+  wallet: string | undefined,
+  priceUsd: number | undefined,
+  nativeUsd: number | null,
+  tokens: number | null,
+  refreshKey = 0,
+): PositionPnl | null {
+  const [pos, setPos] = useState<PositionResponse | null>(null);
+  const active = !MOCKS && !!wallet && tokens !== null && tokens > 0;
+  useEffect(() => {
+    if (!active || !wallet) { setPos(null); return; }
+    const ac = new AbortController();
+    const url = apiUrl(API_BASE, `/coins/${encodeURIComponent(coin)}/position?wallet=${encodeURIComponent(wallet)}`);
+    void fetch(url, { credentials: 'include', cache: 'no-store', signal: ac.signal })
+      .then(res => (res.ok ? res.json() : null))
+      .then((body: unknown) => {
+        if (ac.signal.aborted) return;
+        if (!body || typeof body !== 'object') { setPos(null); return; }
+        const r = body as Partial<PositionResponse>;
+        if (!r.found || typeof r.costNative !== 'number') { setPos(null); return; }
+        setPos({
+          found: true,
+          costNative: r.costNative,
+          realizedNative: typeof r.realizedNative === 'number' ? r.realizedNative : 0,
+          buys: typeof r.buys === 'number' ? r.buys : 0,
+          sells: typeof r.sells === 'number' ? r.sells : 0,
+          nativeUsd: typeof r.nativeUsd === 'number' ? r.nativeUsd : null,
+        });
+      })
+      .catch(() => { if (!ac.signal.aborted) setPos(null); });
+    return () => ac.abort();
+  }, [active, coin, wallet, refreshKey]);
+
+  if (!active || !pos || !pos.found || tokens === null || !(tokens > 0) || !priceUsd || !(priceUsd > 0)) return null;
+  const nUsd = nativeUsd ?? pos.nativeUsd;
+  if (!nUsd || !(nUsd > 0) || !(pos.costNative > 0)) return null;
+  const costUsd = pos.costNative * nUsd;
+  const currentUsd = tokens * priceUsd;
+  const unrealizedUsd = currentUsd - costUsd;
+  const unrealizedPct = (unrealizedUsd / costUsd) * 100;
+  if (!Number.isFinite(unrealizedUsd) || !Number.isFinite(unrealizedPct)) return null;
+  return {
+    unrealizedUsd,
+    unrealizedPct,
+    costUsd,
+    realizedUsd: pos.realizedNative * nUsd,
+    buys: pos.buys,
+    sells: pos.sells,
+  };
 }

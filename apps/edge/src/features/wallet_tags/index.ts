@@ -2,15 +2,18 @@ import { isAddress } from 'viem';
 import type { Feature, FeatureContext } from '../index.js';
 import type { CoinState } from '../../tracker.js';
 import { activityKey, usdBucket } from '../../memo.js';
+import { indexRepeatEarlyBuyers, smartBuyersInCoin, type RepeatEarlyBuyer } from '../../smart-wallets.js';
 import { markersBetween, walletTags, type FundingLookup, type WalletTags } from './tags.js';
 
 /**
- * Wallet tags on the chart (flag `wallet_tags`): GET /v2/coins/:address/tags. Factual tags only (deployer, launch
- * snipers, bundles, top holders, fresh wallets), computed from what the checks already keep: no RPC per request.
- * The /v1 markers route (agent / crew / human labels) is unchanged.
+ * Wallet tags on the chart (flag `wallet_tags`): GET /v2/coins/:address/tags and GET /v2/coins/:address/smart-buyers.
+ * Factual tags only (deployer, launch snipers, bundles, top holders, fresh wallets, repeat early buyers), computed from
+ * what the checks already keep: no RPC per request. The /v1 markers route (agent / crew / human labels) is unchanged.
  */
 /** Markers per reply: the chart draws fewer still per view (the web side caps them). */
 export const MAX_MARKERS = 1500;
+/** Repeat early-buyer index cache lifetime in seconds. */
+const SMART_INDEX_TTL_SEC = 60;
 
 /** One computation per coin until activity changes, the price crosses a bucket or a minute passes. */
 const memo = new WeakMap<CoinState, { key: string; value: WalletTags }>();
@@ -30,6 +33,15 @@ export function register({ app, edge, store }: Pick<FeatureContext, 'app' | 'edg
     return value;
   };
 
+  let smartCache: { at: number; index: Map<string, RepeatEarlyBuyer> } | null = null;
+  const smartIndex = (nowSec: number): Map<string, RepeatEarlyBuyer> => {
+    if (smartCache && nowSec >= smartCache.at && nowSec - smartCache.at < SMART_INDEX_TTL_SEC) return smartCache.index;
+    const coins = edge.tracker.coins?.values() ?? [];
+    const index = indexRepeatEarlyBuyers(coins, c => new Set(edge.chain.excluded(c).map(a => a.toLowerCase())));
+    smartCache = { at: nowSec, index };
+    return index;
+  };
+
   app.get<{ Params: { address: string }; Querystring: { from?: string; to?: string } }>('/v2/coins/:address/tags', async (req, reply) => {
     const { address } = req.params;
     if (!isAddress(address, { strict: false })) return reply.code(400).send({ error: 'bad_request', message: 'Not an address.' });
@@ -39,6 +51,17 @@ export function register({ app, edge, store }: Pick<FeatureContext, 'app' | 'edg
     const t = tagsOf(coin);
     return { version: 2, coin: coin.token, asOfBlock: ctx.head, wallets: t.wallets,
       ...markersBetween(t.markers, Number.isFinite(from) ? from : 0, Number.isFinite(to) ? to : ctx.nowSec, MAX_MARKERS), unavailable: t.unavailable };
+  });
+
+  app.get<{ Params: { address: string } }>('/v2/coins/:address/smart-buyers', async (req, reply) => {
+    const { address } = req.params;
+    if (!isAddress(address, { strict: false })) return reply.code(400).send({ error: 'bad_request', message: 'Not an address.' });
+    const coin = edge.tracker.coin(address);
+    if (!coin) return reply.code(404).send({ error: 'not_found', message: `EKO follows ${edge.chain.profile.text.launches} from the last 24 hours on ${edge.chain.profile.name}; this coin is not one of them yet.` });
+    const ctx = edge.ctx();
+    const excluded = new Set(edge.chain.excluded(coin).map(a => a.toLowerCase()));
+    const buyers = smartBuyersInCoin(coin, smartIndex(ctx.nowSec), excluded);
+    return { version: 1, coin: coin.token, asOfBlock: ctx.head, buyers };
   });
 }
 

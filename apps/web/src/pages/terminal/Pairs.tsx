@@ -113,6 +113,17 @@ export default function Pairs() {
     finally { if (request === generation.current) { snapshotEvents.current = null; if (!signal?.aborted) setLoading(false); } }
   }, [blueChipOnly]);
   useEffect(() => { const ac = new AbortController(); void snapshot(ac.signal).catch(() => {}); return () => ac.abort(); }, [snapshot]);
+  useEffect(() => {
+    if (MOCKS) return;
+    let ac: AbortController | null = null;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      ac?.abort();
+      ac = new AbortController();
+      void snapshot(ac.signal).catch(() => {});
+    }, ws === 'open' ? 60_000 : 15_000);
+    return () => { clearInterval(timer); ac?.abort(); };
+  }, [ws, snapshot]);
   useEffect(() => installDither(), []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   useEffect(() => rt?.subscribeBatch('pairs', (events) => {

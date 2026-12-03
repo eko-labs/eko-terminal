@@ -1,6 +1,6 @@
 /* Single-strip flight deck: identity, live market and actions above a quiet metadata rail,
    carrying the site's phosphor dot field and corner notch (matching Trade this coin and Hot tiles). */
-.coin-deck{position:relative;background:var(--panel);border:1px solid #1b3446;border-radius:var(--r3);box-shadow:inset 0 1px 0 #8fcaf024;overflow:hidden;margin-bottom:18px}
+.coin-deck{position:relative;min-height:158px;contain:layout style;background:var(--panel);border:1px solid #1b3446;border-radius:var(--r3);box-shadow:inset 0 1px 0 #8fcaf024;overflow:hidden;margin-bottom:18px}
 .coin-deck::after{content:'';position:absolute;left:-1px;top:-1px;width:28px;height:2px;background:var(--accent);opacity:.9;border-top-left-radius:var(--r3);pointer-events:none}
 .coin-head{min-width:0}
 .coin-title-row{padding:13px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px 18px;flex-wrap:wrap;background-color:var(--panel);background-image:radial-gradient(color-mix(in srgb,var(--accent) 26%,transparent) .75px,transparent .85px);background-size:4px 4px}
@@ -45,6 +45,7 @@
 .coin-evidence-cta:hover{color:var(--accent)}
 .coin-evidence-cta:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:700px){
+ .coin-deck{min-height:224px}
  .coin-title-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 12px;padding:12px}
  .coin-id,.coin-head-right{display:contents}
  .coin-id h1{grid-area:1/1;min-width:0;font-size:21px}
@@ -109,10 +110,10 @@
 .comp-receipt tfoot td{border-top:1px solid var(--rule2);padding-top:8px;color:var(--ink);font-weight:500}
 /* The coin view ports the approved chart plate; declarations are scoped to this page. */
 .coin-page{min-width:0;padding-bottom:36px}.coin-center{min-width:0}.coin-page .kv{display:flex;flex-direction:column;gap:8px}.coin-page .kv>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.coin-page .kv dd{margin:0;text-align:right;overflow-wrap:anywhere}.coin-page .kv dt{color:var(--muted)}.coin-page .bar{height:5px;background:#0f1a22;position:relative}.coin-page .bar i{position:absolute;inset:0 auto 0 0}.coin-page .mine{list-style:none;padding:0;margin:0}.coin-page .addr{overflow-wrap:anywhere}.coin-verdict-button{padding:0;background:none;border:0}.coin-page .verdict-reasons{margin:0 0 14px;color:var(--ink2)}
-.coin-page .cchart{display:flex;flex-direction:column;gap:10px;container-type:inline-size;min-width:0}.coin-chart{position:relative;height:440px;background:radial-gradient(ellipse 70% 90% at 72% 42%,#0a1924 0%,transparent 70%),var(--plate);border:1px solid var(--edge);border-radius:var(--r2);overflow:hidden;container-type:inline-size}.coin-chart canvas.light{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.coin-page .flow-layer{position:absolute;inset:0;pointer-events:none}.coin-page .fmark{position:absolute;left:0;top:0;pointer-events:auto;width:24px;height:24px;padding:0;background:transparent;border:0;border-radius:var(--r1);will-change:transform}.coin-page .fmark[hidden]{display:none}.coin-page .fmark-content{position:absolute;display:flex;align-items:center;justify-content:center;gap:2px;min-width:24px;height:24px;left:0;top:0}.coin-page .fmark:hover .fmark-content,.coin-page .fmark:focus-visible .fmark-content{background:#ffffff14}.coin-page .fmark[data-clustered=true]{opacity:0}.coin-page .fmark[data-clustered=true]:focus-visible{opacity:1}.coin-page .fcount{font:600 9px var(--sans);color:var(--ink2)}.coin-page .fmark svg{flex:none}.coin-page .fmark .icon{color:var(--l-burn)}
+.coin-page .cchart{display:flex;flex-direction:column;gap:10px;container-type:inline-size;min-width:0}.coin-chart{position:relative;height:440px;contain:layout style;background:radial-gradient(ellipse 70% 90% at 72% 42%,#0a1924 0%,transparent 70%),var(--plate);border:1px solid var(--edge);border-radius:var(--r2);overflow:hidden;container-type:inline-size}.coin-chart canvas.light{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.coin-page .flow-layer{position:absolute;inset:0;pointer-events:none}.coin-page .fmark{position:absolute;left:0;top:0;pointer-events:auto;width:24px;height:24px;padding:0;background:transparent;border:0;border-radius:var(--r1);will-change:transform}.coin-page .fmark[hidden]{display:none}.coin-page .fmark-content{position:absolute;display:flex;align-items:center;justify-content:center;gap:2px;min-width:24px;height:24px;left:0;top:0}.coin-page .fmark:hover .fmark-content,.coin-page .fmark:focus-visible .fmark-content{background:#ffffff14}.coin-page .fmark[data-clustered=true]{opacity:0}.coin-page .fmark[data-clustered=true]:focus-visible{opacity:1}.coin-page .fcount{font:600 9px var(--sans);color:var(--ink2)}.coin-page .fmark svg{flex:none}.coin-page .fmark .icon{color:var(--l-burn)}
 .coin-page .chart-top{position:relative;z-index:2;display:flex;flex-wrap:nowrap;justify-content:space-between;align-items:center;gap:8px 12px;min-width:0}.coin-page .chart-top>.chart-read{flex:1 1 auto;min-width:0}.coin-page .chart-read{display:flex;gap:8px;align-items:center}.coin-page .chart-ctl{display:flex;gap:4px}.coin-page .chart-ctl .seg button{padding:3px 5px;font-size:12px}.coin-page .chart-flowkeys{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:12px}.coin-page .chart-flowkeys .check{display:flex;align-items:center;gap:5px}.coin-page .cc-surface{position:absolute;left:12px;right:78px;top:18px;bottom:0;cursor:crosshair;touch-action:none;outline:none}.coin-page .cc-surface:active{cursor:grabbing}.coin-page .cc-surface:focus-visible{box-shadow:inset 0 0 0 1px var(--accent)}.coin-page .cc-scale{position:absolute;top:18px;bottom:0;right:0;width:78px;cursor:ns-resize;touch-action:none}.coin-page .cc-scale:hover{background:linear-gradient(90deg,transparent,#8fcaf00d)}.coin-page .cc-zoom{display:flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--rule2);border-radius:var(--r2)}.coin-page .cc-zoom .iconbtn{width:28px;height:28px;font:500 16px var(--sans);color:var(--ink2)}.coin-page .cc-hint{margin-left:auto;font-size:12px;color:var(--faint)}.coin-page .coin-tip{position:absolute;width:224px;z-index:5;white-space:normal;pointer-events:auto;padding:12px;background:var(--panel);border:1px solid var(--edge);font-size:12px}.coin-tip p{margin:6px 0}.coin-tip .addr{overflow-wrap:anywhere}.tip-close{float:right}.coin-table-wrap{max-width:100%;overflow:auto}.coin-stale{margin:8px 16px;color:var(--v-monitor)}
 @media(max-width:1100px){.coin-grid{grid-template-columns:1fr}.coin-aside{position:static}.ov-grid,.sig-grid{grid-template-columns:1fr}}
-@media(max-width:700px){.coin-page{padding-bottom:210px}.coin-chart{height:45vh}.coin-page .chart-top{align-items:center;flex-wrap:nowrap;gap:6px}.coin-page .chart-ctl .seg button{padding:3px 5px}.coin-page .chart-ctl{gap:4px}.coin-page .cc-hint{display:none}.coin-page .chart-flowkeys{gap:6px 10px}.coin-page .check{font-size:11px}.coin-sheet{position:fixed;left:0;right:0;bottom:58px;z-index:35;background:var(--ground);border-top:1px solid var(--rule2);max-height:65vh;overflow:hidden}.coin-sheet>.panel{margin:0}.coin-sheet .panel-head{padding:8px 14px}.coin-sheet .panel-body{padding:8px 14px}.coin-sheet .tp-side{position:sticky;top:0;z-index:2;background:var(--ground)}.coin-sheet .tpanel fieldset{margin:0;padding:0;border:0}.coin-sheet:not(.expanded) .tp-amounts,.coin-sheet:not(.expanded) .tp-quote,.coin-sheet:not(.expanded) .tp-guard{display:none}.coin-sheet:not(.expanded) .tp-submit{margin-top:8px}.coin-sheet .coin-your-agents{display:none}.coin-sheet.expanded .panel-body{max-height:44vh;overflow:auto}.coin-sheet .coin-stale{margin:2px 14px;font-size:12px}}
+@media(max-width:700px){.coin-page{padding-bottom:210px}.coin-chart{height:300px}.coin-page .chart-top{align-items:center;flex-wrap:nowrap;gap:6px}.coin-page .chart-ctl .seg button{padding:3px 5px}.coin-page .chart-ctl{gap:4px}.coin-page .cc-hint{display:none}.coin-page .chart-flowkeys{gap:6px 10px}.coin-page .check{font-size:11px}.coin-sheet{position:fixed;left:0;right:0;bottom:58px;z-index:35;background:var(--ground);border-top:1px solid var(--rule2);max-height:65vh;overflow:hidden}.coin-sheet>.panel{margin:0}.coin-sheet .panel-head{padding:8px 14px}.coin-sheet .panel-body{padding:8px 14px}.coin-sheet .tp-side{position:sticky;top:0;z-index:2;background:var(--ground)}.coin-sheet .tpanel fieldset{margin:0;padding:0;border:0}.coin-sheet:not(.expanded) .tp-amounts,.coin-sheet:not(.expanded) .tp-quote,.coin-sheet:not(.expanded) .tp-guard{display:none}.coin-sheet:not(.expanded) .tp-submit{margin-top:8px}.coin-sheet .coin-your-agents{display:none}.coin-sheet.expanded .panel-body{max-height:44vh;overflow:auto}.coin-sheet .coin-stale{margin:2px 14px;font-size:12px}}
 @media(pointer:coarse){.coin-page .fmark{width:44px;height:44px;margin-left:-10px;margin-top:-10px}.coin-page .fmark-content{left:10px;top:10px}.coin-page .cc-zoom .iconbtn{width:44px;height:44px}}
 
 .coin-page .coin-ohlc{font:12px var(--sans);font-variant-numeric:tabular-nums;color:var(--ink2);white-space:nowrap;flex:none}.coin-page .chart-read{min-width:0;overflow:visible}.coin-page .chart-ctl{flex:none}
@@ -188,7 +189,7 @@
 .coin-zone-head::before{content:'';position:absolute;left:0;top:-1px;width:56px;height:1px;background:var(--accent)}
 .coin-zone-title{margin:0}
 .coin-zone-sub{font:var(--type-meta);color:var(--muted)}
-.coin-findings{margin-top:28px;min-width:0}
+.coin-findings{margin-top:28px;min-width:0;min-height:360px}
 .coin-findings .coin-tabs{margin:4px 0 18px}
 .coin-chart-status{margin:10px 0 0;font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .coin-error{margin-bottom:12px}
@@ -221,7 +222,7 @@
 .pb-tags{display:inline-flex;align-items:center;gap:10px;flex:none}
 .coin-page .supply-row{grid-template-columns:minmax(96px,120px) minmax(40px,1fr) minmax(56px,auto)}
 .coin-page .supply-row>.num{text-align:right;white-space:nowrap}
-.coin-card-skel{height:320px}
+.coin-card-skel{min-height:320px;height:320px}
 /* Flow: buys vs sells per window, largest wallets, latest trades. */
 .coin-flow-tab{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}
 .coin-flow-windows{display:flex;flex-direction:column;font-size:13px}
@@ -242,10 +243,10 @@
 .coin-wallet-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 20px}
 .coin-wallets h4{margin:0 0 8px;font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--faint)}
 .coin-wallets ol{list-style:none;margin:0;padding:0}
-.coin-wallets li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-top:1px solid var(--rule);font-size:13px}
+.coin-wallets li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;padding:8px 0;border-top:1px solid var(--rule);font-size:13px}
 .coin-wallets li:first-child{border-top:0;padding-top:0}
-.coin-wallets li b{font-weight:500;text-align:right}.coin-wallets li>a{justify-self:start;min-width:0}
-.coin-wallets li>.muted{grid-column:1/-1;font-size:11px}
+.coin-wallets li b{margin-left:auto;font-weight:500;text-align:right}.coin-wallets li>a{min-width:0}
+.coin-wallets li>.muted{flex-basis:100%;font-size:11px}
 .coin-page a.addr{color:var(--ink2);text-decoration:none;border-bottom:1px dotted var(--rule3)}
 .coin-page a.addr:hover{color:var(--accent);border-bottom-color:var(--accent)}
 .coin-side{font-weight:500}.coin-side.buy{color:var(--up)}.coin-side.sell{color:var(--muted)}
@@ -445,3 +446,22 @@ button.glance:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
  .coin-aside{background:linear-gradient(180deg,#8fcaf014,transparent 40%),var(--panel);border-color:#2a4b63;box-shadow:inset 0 1px 0 #8fcaf02e}
  .coin-aside .coin-trade{background:none;box-shadow:none}
 }
+
+/* ---- Live 5m tape pulse strip (reserved min-height prevents CLS) & compact inline Track Wallet button. ---------- */
+.coin-pulse{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:36px;padding:7px 12px;margin-bottom:10px;background:var(--plate);border:1px solid var(--rule2);border-radius:var(--r2);font:400 11.5px/1.2 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink2);contain:layout style}
+.coin-pulse-kicker{display:inline-flex;align-items:center;gap:6px;font:500 10px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);white-space:nowrap}
+.coin-pulse-kicker::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 6px color-mix(in srgb,var(--accent) 65%,transparent);flex:none}
+.coin-pulse-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.coin-pulse-item b{font-weight:500;color:var(--ink)}
+.coin-pulse-buy,.coin-pulse-item .up{color:var(--up)}
+.coin-pulse-sell,.coin-pulse-item .down{color:var(--muted)}
+.coin-pulse-chip{margin-left:auto;display:inline-flex;align-items:center;height:20px;padding:0 8px;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:var(--r1);background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);font:500 10.5px/1 var(--mono);white-space:nowrap}
+@media(max-width:700px){
+ .coin-pulse{padding:6px 10px;gap:4px 10px;min-height:36px}
+ .coin-pulse-chip{margin-left:0}
+}
+.wt-inline-btn{display:inline-flex;align-items:center;height:18px;padding:0 6px;margin-left:6px;vertical-align:middle;border:1px solid var(--rule2);border-radius:var(--r1);background:transparent;color:var(--muted);font:500 10px/1 var(--mono);letter-spacing:.02em;white-space:nowrap;cursor:pointer;transition:border-color .12s,color .12s,background .12s}
+.wt-inline-btn:hover:not(:disabled){border-color:color-mix(in srgb,var(--accent) 60%,transparent);color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.wt-inline-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wt-inline-btn.on{border-color:color-mix(in srgb,var(--accent) 55%,transparent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.wt-inline-btn:disabled{opacity:.6;cursor:wait}

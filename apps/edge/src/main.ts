@@ -21,6 +21,7 @@ import { loadFeatures } from './features/index.js';
 import { AlertInbox } from './alerts.js';
 import { ColumnSnapshot } from './snapshot.js';
 import { ProbeSnapshot } from './probe-snapshot.js';
+import { EdgeSnapshotDb } from './snapshot-db.js';
 import { freeSpaceCheck, setStorageGuard } from './storage-guard.js';
 import { dirname, join } from 'node:path';
 
@@ -97,11 +98,16 @@ const funders = !store ? null
   : null;
 if (funders) log('funders_on', { source: funderSource });
 const historian = store ? new Historian(explorer(Number(env.EXPLORER_RPS ?? 2)), store, chain, { tracker, ...(funders ? { funders } : {}) }, { log, minSwaps: Number(env.REPLAY_MIN_SWAPS ?? 10) }) : null;
-// The graduation columns' coins, kept on the volume across restarts (snapshot.ts). COLUMNS_SNAPSHOT=off turns it off.
+// The graduation columns' coins, kept on the volume across restarts. When the SQLite WAL history store is active,
+// incremental WAL tables (snapshot-db.ts) replace the full-file JSON snapshots and also persist the chain cursor for
+// fast deploy resume; legacy columns.json / probes.json are still read once on first boot if the WAL tables are empty.
+const snapshotDb = store && env.COLUMNS_SNAPSHOT !== 'off' ? new EdgeSnapshotDb(store.db) : null;
 const snapshotPath = env.COLUMNS_SNAPSHOT === 'off' ? null : env.COLUMNS_SNAPSHOT ?? (store ? join(dirname(env.HISTORY_DB ?? '.data/history.db'), 'columns.json') : null);
-const snapshot = snapshotPath ? new ColumnSnapshot(snapshotPath, tracker) : null;
-const seeded = snapshot?.load() ?? [];
-if (snapshot) tracker.seed(seeded);
+const snapshot = !snapshotDb && snapshotPath ? new ColumnSnapshot(snapshotPath, tracker) : null;
+const legacyColumns = snapshotDb && snapshotPath ? new ColumnSnapshot(snapshotPath, tracker) : null;
+const loadedDb = snapshotDb ? snapshotDb.loadCoins() : { coins: [], cursor: null };
+const seeded = loadedDb.coins.length ? loadedDb.coins : (snapshot?.load() ?? legacyColumns?.load() ?? []);
+if (seeded.length) tracker.seed(seeded, loadedDb.cursor);
 // The native coin in USD (HYPE or ETH) from the profile's price source.
 // The native coin in USD: HYPE from Hyperliquid on Elysium; ETH from Hyperliquid, checked against the WETH/USDG pool, on Robinhood Chain.
 const hype = chain.price(rpc);
@@ -109,14 +115,20 @@ const tokenImages = new TokenImageCache(profile.id);
 const edge = new Edge(tracker, rpc, chain, hype, { log, concurrency: Number(env.ASSESS_CONCURRENCY ?? 2),
   imageOf: address => tokenImages.get(address),
   ...(store && historian ? { memory: { store, historian, ...(funders ? { funders } : {}) } } : {}) });
-// The coins' cached checks, kept beside the coin snapshot and put back before the server serves (probe-snapshot.ts): a coin
-// shows its last verdict and score as soon as the tracker has it again, and only checks older than the usual ten minutes
-// are redone. Only checks for coins the coin snapshot still holds are kept.
+// The coins' cached checks, kept beside the coin snapshot and put back before the server serves (probe-snapshot.ts / snapshot-db.ts):
+// a coin shows its last verdict and score as soon as the tracker has it again, and only checks older than ten minutes are redone.
 const probesPath = env.PROBES_SNAPSHOT === 'off' ? null : env.PROBES_SNAPSHOT ?? (snapshotPath ? join(dirname(snapshotPath), 'probes.json') : null);
-const probeSnapshot = probesPath ? new ProbeSnapshot(probesPath, edge, log) : null;
-if (probeSnapshot) {
+const probeSnapshot = !snapshotDb && probesPath ? new ProbeSnapshot(probesPath, edge, log) : null;
+const legacyProbes = snapshotDb && probesPath ? new ProbeSnapshot(probesPath, edge, log) : null;
+if (snapshotDb && env.PROBES_SNAPSHOT !== 'off') {
   const tracked = seeded.length ? new Set(seeded.map(c => c.token.toLowerCase())) : undefined;
-  log('probes_restored', { probes: edge.restoreProbes(probeSnapshot.load(tracked)) });
+  const dbProbes = snapshotDb.loadProbes(tracked);
+  const restoredProbes = dbProbes.length ? dbProbes : (legacyProbes?.load(tracked) ?? []);
+  log('probes_restored', { probes: edge.restoreProbes(restoredProbes), source: dbProbes.length ? 'sqlite' : 'legacy_json' });
+  edge.restoreDay(snapshotDb.loadedDay ?? legacyProbes?.loadedDay ?? null);
+} else if (probeSnapshot) {
+  const tracked = seeded.length ? new Set(seeded.map(c => c.token.toLowerCase())) : undefined;
+  log('probes_restored', { probes: edge.restoreProbes(probeSnapshot.load(tracked)), source: 'json' });
   // Today's "Scanned today" and "Honeypots refused" carry on from before the restart.
   edge.restoreDay(probeSnapshot.loadedDay);
 }
@@ -143,12 +155,19 @@ async function loop() {
   while (!stopping) {
     const started = Date.now();
     // Never before the saved coins are back in memory (the cursor is set just before they are restored).
-    // Serialize the two background snapshots sequentially so they never contend with each other or HTTP.
-    if (tracker.cursor > 0n && Date.now() - savedAt >= 60_000) { savedAt = Date.now();
-      void (async () => {
-        if (snapshot) await snapshot.save().catch(error => log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }));
-        if (probeSnapshot) await probeSnapshot.save().catch(error => log('probes_save_failed', { error: String((error as Error).message).slice(0, 160) }));
-      })(); }
+    // With SQLite WAL active, flush only changed rows every 15s (takes ~2-5ms); otherwise serialize JSON every 60s.
+    const saveEveryMs = snapshotDb ? 15_000 : 60_000;
+    if (tracker.cursor > 0n && Date.now() - savedAt >= saveEveryMs) { savedAt = Date.now();
+      if (snapshotDb) {
+        try { snapshotDb.saveCoins(tracker); if (env.PROBES_SNAPSHOT !== 'off') snapshotDb.saveProbes(edge); }
+        catch (error) { log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }); }
+      } else {
+        void (async () => {
+          if (snapshot) await snapshot.save().catch(error => log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }));
+          if (probeSnapshot) await probeSnapshot.save().catch(error => log('probes_save_failed', { error: String((error as Error).message).slice(0, 160) }));
+        })();
+      }
+    }
     try { await tracker.tick(); edge.prune(); void edge.name(); edge.schedule(); edge.warm(); edge.settle(); publish(); void hype.get(); void trading?.reconcile().catch(error => log('reconcile_failed', { error: String((error as Error).message).slice(0, 160) })); }
     catch (error) { log('tick_failed', { error: String((error as Error).message).slice(0, 200) }); }
     await new Promise(r => setTimeout(r, Math.max(250, pollMs - (Date.now() - started))));
@@ -159,9 +178,17 @@ const shutdown = async (signal: string) => {
   if (stopping) return; stopping = true; log('shutdown', { signal });
   tokenImages.stop();
   // Only once the saved coins are back in memory: a save before that would drop what the file still holds.
-  if (snapshot && tracker.cursor > 0n) { try { log('snapshot_saved', { coins: snapshot.saveSync() }); } catch (error) { log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }); } }
-  // The checks are all in memory from the start (restored before serving), so they are saved whatever the replay's state.
-  if (probeSnapshot) { try { log('probes_saved', { probes: probeSnapshot.saveSync() }); } catch (error) { log('probes_save_failed', { error: String((error as Error).message).slice(0, 160) }); } }
+  if (snapshotDb && tracker.cursor > 0n) {
+    try {
+      const c = snapshotDb.saveCoins(tracker);
+      const p = env.PROBES_SNAPSHOT !== 'off' ? snapshotDb.saveProbes(edge) : { total: 0 };
+      log('snapshot_saved', { coins: c.total, probes: p.total, cursor: Number(tracker.cursor), store: 'sqlite' });
+    } catch (error) { log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }); }
+  } else {
+    if (snapshot && tracker.cursor > 0n) { try { log('snapshot_saved', { coins: snapshot.saveSync() }); } catch (error) { log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }); } }
+    // The checks are all in memory from the start (restored before serving), so they are saved whatever the replay's state.
+    if (probeSnapshot) { try { log('probes_saved', { probes: probeSnapshot.saveSync() }); } catch (error) { log('probes_save_failed', { error: String((error as Error).message).slice(0, 160) }); } }
+  }
   historian?.stop(); await app.close().catch(() => undefined); clients.meter.stop(); try { store?.close(); } catch { /* already closed */ } await clients.meter.close().catch(() => undefined); process.exit(0);
 };
 process.once('SIGINT', () => void shutdown('SIGINT'));

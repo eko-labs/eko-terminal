@@ -40,6 +40,7 @@ const POOL_LAUNCHPADS: ReadonlySet<string> = new Set(['pangea', 'longxyz', 'unbr
 import { coinElsewhere, coinExplorer } from '../../lib/coinLinks';
 import { CoinDetailScope, CoinSlotScope, TabSections, ToolRow, sectionAnchor, useTabSections } from '../../components/coinSlots';
 import { CoinGlance } from './CoinGlance';
+import { CoinPulse } from './CoinPulse';
 import type { CoinDetailTab } from '../../features';
 import './radar.css';
 import './coin.css';
@@ -126,6 +127,7 @@ function CoinPage({address}:{address:string}){
  </section>
  <div className="coin-guard-status">{guardData.failed?<p role="status">{guardData.card||guardData.assessment?GUARD_REFRESH_FAILED:GUARD_UNAVAILABLE} <button className="btn btn-sm" onClick={guardData.retry}>Retry Guard</button></p>:null}</div>
  <div className="coin-grid"><div className="coin-center">
+  <CoinPulse address={address} flows={data.flows}/>
   <ChartStage market={identity?inertText(identity.symbol.text):address} timeframe={tf} onTimeframe={setTf} bars={bars} markers={markers} supply={row?.marketCapUsd&&row.priceUsd?row.marketCapUsd/row.priceUsd:Number(card?.supply.circulating??1)} verdict={headerGuard?<button className="coin-verdict-button" aria-label="Open verdict evidence" onClick={showEvidence}>{verdictChip}</button>:undefined} delayedSec={delay} ownToken={ownToken} burnWallet={config?.wallets.burn} launchTs={launchTs} labelsUnavailable={labelsOff} crewsEnabled={config?.flags.rug_ring_radar}/>
   {(!bars.length||data.candlesUnavailable)&&!data.error&&<p role="status" className="coin-chart-status">{data.candlesLoading ? 'Loading indexed candles…' : data.candlesUnavailable ? SUB_MINUTE_UNAVAILABLE : <>{emptyTradeWindow(data.lastTradeTs)} {!fullHistory && data.lastTradeTs!=null && <button className="btn btn-sm" onClick={()=>setFullHistory(true)}>{FULL_HISTORY}</button>}</>}</p>}
   <ToolRow/>
