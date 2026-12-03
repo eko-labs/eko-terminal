@@ -1,22 +1,27 @@
 # The edge, as built
 
-`apps/edge` is the whole live service at ekoterminal.com: one Node process (Fastify) that follows Montra launches on
-Elysium (chain 99901), checks each coin, serves the web app and landing site, signs wallets in, prepares trades for
-wallets and agents to sign, and answers agents over MCP. This page says who can do what, what it holds, and what it
+`apps/edge` is the whole live service at ekoterminal.com: one Node process (Fastify) that follows Pons, Pangea, and
+long.xyz launches on Robinhood Chain (chain 4663, `EKO_CHAIN=robinhood`; also supports Elysium 99901), runs deterministic
+playbook checks and `eth_call` buy-then-sell probes, persists tracked coins/probes/cursor incrementally in SQLite WAL
+(`src/snapshot-db.ts`) for fast deploy resume, streams `radar`, `pairs`, and `feed` deltas over WebSocket (`src/ws.ts`),
+serves the web app and landing/docs (`/`, `/docs`, `/whitepaper`), signs wallets in, prepares unsigned trades for wallets
+and agents to sign, and answers agents over MCP (`/mcp`). This page says who can do what, what it holds, and what it
 trusts. The guarantees it relies on are listed, each with its test, in
 [docs/security/INVARIANTS.md](../../docs/security/INVARIANTS.md#edge-elysium).
 
-The rest of the repository (`apps/server`, `apps/engines`, `apps/indexer`, `apps/mcp`, `contracts/`) is the earlier
-Robinhood Chain stack. It is not deployed for Elysium.
+The rest of the repository (`apps/server`, `apps/engines`, `apps/indexer`, `apps/mcp`, `contracts/`) is an earlier
+multi-service stack kept in the workspace for tests. It is intentionally not deployed: the live terminal needs no custom
+EKO smart contracts.
 
 ## Runtime
 
 | Part | Where | Notes |
 | --- | --- | --- |
-| Process | Railway service `eko-edge`, image `Dockerfile.edge` | Deployed by Railway from GitHub `eko-labs/eko`, branch `main`, on each push; with "Wait for CI" on (the intended setting) only after CI passes. `/health` reports the commit (`build.ts`); `scripts/verify-edge.mjs` checks it and the live trading config. |
-| State | One SQLite file on the service's volume (`HISTORY_DB`) | Accounts, sessions, preferences, watchlists, agents, keys, journals, approvals, orders, and EKO's chain memory (launches, outcomes, funders). Nothing in it is a signing key. |
+| Process | Railway service `eko-edge-robinhood` (and `eko-edge` for Elysium), image `Dockerfile.edge` | Deployed by Railway from GitHub `eko-labs/eko`, branch `main`, on each push. `/health` reports the commit (`build.ts`) and `lagBlocks`; `scripts/verify-edge.mjs` checks it and the live trading config. |
+| State | One SQLite WAL file on the service's volume (`HISTORY_DB`) | Accounts, sessions, preferences, watchlists, tracked wallets, agents, keys, journals, approvals, orders, chain memory (launches, outcomes, funders, refusals), and incremental live tracker snapshots (`edge_coins`, `edge_probes`, `edge_state` cursor for fast restarts). Nothing in it is a signing key. |
 | Chain reads | `RPC_HTTP_URL` (paid, read-only key) or the public RPC | Through the metered layer (`@eko/chain`): budgets, timeouts, back-off. The browser relay `/v1/rpc` has its own public-RPC client (`relay.ts`) and never uses the paid lane. |
-| Other reads | Elysium Blockscout (`explorer.ts`), Hyperliquid `allMids` (`hype.ts`) | Funder history for deployers; HYPE's USD price. Both keyless. |
+| Other reads | Blockscout (`explorer.ts`), Hyperliquid `allMids` + WETH/USDG pool check (`hype.ts`), DexScreener token images (`token-images.ts`) | Deployer funding history, ETH/HYPE USD pricing, and token artwork. All keyless. |
+| Realtime | WebSocket `/v1/ws` (`ws.ts`) | Streams live `feed` items plus throttled, per-channel contiguous `radar` (`row_upsert`/`row_remove`) and `pairs` (`pair_upsert`/`pair_remove`) deltas when clients subscribe, and private account channels (`orders`, `approvals`, `agents`, `alerts`). |
 
 ## Actors and what each can call
 

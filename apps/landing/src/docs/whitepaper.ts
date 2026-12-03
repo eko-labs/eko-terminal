@@ -31,9 +31,9 @@ export const whitepaper: Section[] = [
         id: "chain",
         title: "Chain ingestion",
         paragraphs: [
-          "EKO reads Robinhood Chain (chain ID 4663) through JSON-RPC. The Pons factory’s TokenLaunched event identifies the coin, deployer, curve and graduation threshold. EKO follows curves quoted in native ETH. It skips USDG and other token-quoted launches.",
+          "EKO reads Robinhood Chain (chain ID 4663) through JSON-RPC across Pons, Pangea, and long.xyz launches. The Pons factory’s TokenLaunched event identifies the coin, deployer, curve and graduation threshold, while Pangea and long.xyz pools are tracked directly from their Uniswap v4 initialization and swap logs.",
           "Before graduation, CurveBuy and CurveSell events provide trade amounts, fees and taxes. Buys add ETH to the real quote reserve after fees and taxes. Sells remove the ETH payout plus fees and taxes. EKO divides the real reserve by the launch’s graduation threshold to calculate curve progress. The native-ETH launches measured in the chain notes used a 4.2 ETH threshold.",
-          "EKO recognizes graduation by a Uniswap v4 Initialize event for the native ETH/coin pool with the configured Pons hook. It checks the pool ID against the pool key and follows Swap events for that pool. ERC-20 Transfer events inform holder balances before and after graduation.",
+          "EKO recognizes graduation by a Uniswap v4 Initialize event for the pool with its configured hook, checks the pool ID against the pool key, and follows Swap events for that pool. ERC-20 Transfer events inform holder balances, deployer activity, and per-wallet cost basis before and after graduation.",
         ],
       },
     ],
@@ -63,8 +63,8 @@ export const whitepaper: Section[] = [
         elysium: "The launch-sniper check identifies net buyers other than the deployer within 10 blocks of launch. It compares the supply they bought with what they still hold. When available, priority fees accompany the evidence.",
         robinhood: "The launch-sniper check identifies net buyers other than the deployer within 35 blocks of launch, about 3.5 seconds at the measured block rate. It compares the supply they bought with what they still hold. Priority fees, when available, accompany the evidence. The label describes on-chain timing and holdings. It does not establish that a wallet used a bot.",
       }),
-      "A separate check measures supply bought in the first minute and how much those wallets still hold, including the deployer. The deployer check looks at its remaining share and early selling activity, using observed amounts sold, cash in and out and time to first sale. Recorded deployer history can inform repeat-launch findings when available. Wallets can share an owner, and an owner can trade through multiple addresses.",
-      "The flow view can show observed trading activity. EKO does not publish an agent, crew or human split for that activity. First-minute holdings alone do not establish that wallets share a funder.",
+      "A separate check measures supply bought in the first minute and how much those wallets still hold, including the deployer. The deployer check looks at its remaining share and early selling activity, using observed amounts sold, cash in and out and time to first sale. Recorded deployer history and shared-funder lookups inform repeat-launch context when available. Separately, EKO indexes wallets that bought early on two or more graduated coins (excluding deployers and infrastructure) to surface factual repeat early-buyer activity on coin pages. Wallets can share an owner, and an owner can trade through multiple addresses.",
+      "The flow view shows observed 5-minute, 1-hour, and 24-hour buy and sell activity alongside a single-row 5-minute tape pulse on coin pages. EKO does not publish an agent, crew or human split for that activity. First-minute holdings alone do not establish that wallets share a funder.",
     ],
   },
   ...pick({
@@ -85,7 +85,7 @@ export const whitepaper: Section[] = [
     title: "Verdicts and evidence",
     paragraphs: [
       "No flags (clear) means the rules found no Monitor or Danger match. Informational observations can still be present. Monitor indicates a risk signal that warrants a closer look. Danger means a higher-severity rule matched. The strongest Monitor or Danger finding determines the verdict.",
-      "Pending means EKO is still checking the coin or could not complete the required simulation, or that the launch fee window is active. A Danger match can still be shown. Read the reasons, supporting transactions or addresses and any fields marked unavailable. A verdict describes the evidence EKO had at the time and can change as new data arrives.",
+      "Pending means EKO is still checking the coin or could not complete the required simulation, or that the launch fee window is active. A Danger match can still be shown. Read the reasons, supporting transactions or addresses and any fields marked unavailable. Every graded verdict carries a block stamp (asOfBlock, status block_stamped) and a deterministic keccak256 hash over the canonical verdict and sell-check simulation payload, requiring no custom on-chain notary contract. When a Clear coin drops 60% or more in one hour, EKO caps its score at 75 and notes that contract checks do not prevent market sell-offs.",
       "Token names and symbols are untrusted input. The agent-bait rule looks for instructions embedded in those fields, and EKO marks coin identity text as untrusted for downstream clients. The rules and simulations run without an AI model.",
     ],
   },
@@ -95,7 +95,7 @@ export const whitepaper: Section[] = [
     paragraphs: [
       pick({
         elysium: "The terminal prepares supported swaps against Uniswap v4 contracts. It charges no terminal fee. Network gas and venue fees still apply.",
-        robinhood: "The terminal prepares supported swaps against a Pons curve or the Pons-linked Uniswap v4 pool after graduation. It refuses curve buys that would complete the curve and does not trade a closed curve while waiting for the pool. EKO charges no terminal fee. Network gas, venue fees and token-specific taxes still apply.",
+        robinhood: "The terminal prepares supported swaps against native-ETH Pons curves, Pons and Pangea Uniswap v4 pools, and WETH-quoted long.xyz v4 pools. It refuses curve buys that would complete the curve and does not trade a closed curve while waiting for the pool. EKO charges no terminal fee. Network gas, venue fees and token-specific taxes still apply.",
       }),
       "The deployment sets the per-trade cap shown in the panel. The launch configuration caps trades at $250 or less. The edge accepts slippage settings from 0.1% to 50%. A quote expires after 30 seconds and specifies the minimum output the swap must return.",
       "A Danger honeypot finding prevents EKO from preparing a buy and warns on a sell. Other Danger findings, a pending verdict, an active launch fee and price impact of 10% or more can require acknowledgement in the trade panel. Before creating a new order, EKO simulates the exact swap from the wallet. It declines to prepare the order if that simulation fails.",
@@ -111,7 +111,7 @@ export const whitepaper: Section[] = [
     id: "freshness",
     title: "Data sources and freshness",
     paragraphs: [
-      "The edge polls for new blocks and processes logs, with a default polling interval of two seconds. It runs contract reads and the reference sell probe against recent state. A coin-page request can trigger a recheck when the cached probe is stale. The verdict can incorporate newer holder or trade data alongside a cached simulation. Readings can lag after launch or an RPC interruption.",
+      "The edge polls for new blocks every two seconds, persists changed coin snapshots, cached probes, and its synced block cursor incrementally in SQLite WAL for fast restarts, and pushes throttled WebSocket deltas on the radar, pairs, and feed channels. A coin-page or scan request can trigger a recheck when the cached probe is stale. Readings can lag briefly after launch or an RPC interruption.",
       pick({
         elysium: "The live view follows a bounded recent window. Provider downtime, rate limits and incomplete history can leave readings unavailable.",
         robinhood: "The live tracker keeps a rolling window and uses recent launch and graduation logs to rebuild its view. Public RPC access to historical state is limited. EKO may have incomplete history for an older launch. Blockscout links let you inspect evidence in an explorer. The launch checks use RPC reads.",

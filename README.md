@@ -26,32 +26,37 @@ other Elysium launchpads); that deployment is paused.
 
 | | |
 |---|---|
-| **Radar** | Live coins ranked by the last hour's trading, each with its verdict and the cost of getting in and out at $1,000. |
-| **New pairs** | Launches in three columns: New, About to graduate and Graduated, with progress to graduation. |
-| **Coin pages** | Chart and trades, the sell check, top holders and bundles, the deployer's powers and past launches. |
-| **Scan** | Paste any token address for a check. |
-| **Trading** | Connect a wallet and buy or sell from the coin page, with the check run again before each trade. |
-| **Scoreboard** | Traps caught and blocked, missed honeypots, and patterns across launch cohorts. |
+| **Radar** | Live coins ranked by the last hour's trading with real-time WebSocket delta updates (`radar` channel), EKO score (capped at 75 on ≥60% 1h drops), dump-test impact, and `$1,000` simulated exit cost. |
+| **New pairs** | Launches streaming across three columns (New, About to graduate, Graduated) over WebSocket (`pairs` channel) with curve/graduation progress. |
+| **Coin pages** | Live 5m tape pulse, repeat early-buyer signals (`/v2/coins/:address/smart-buyers`), 1-click inline wallet tracking (`+ Track`), chart and trades, interactive **Verify the math** sell check, top holders and bundles, deployer history, and linked devs. |
+| **Scan** | Paste or deep-link (`/scan?address=0x…`) any token address for an immediate block-stamped check and interactive sell-check proof. |
+| **Trading** | Non-custodial wallet trading with customizable ETH/USD presets, Quick Buy, 25%/50%/100% sells, live on-chain unrealized P&L (`/v1/coins/:address/position`), and a 1-click switch to Sell 100% when Danger is flagged on a held coin. Zero terminal fee. |
+| **Agent MCP (`/mcp`)** | Connect Claude Desktop, Cursor, or custom trading bots via the in-app **Agent MCP** modal with copyable configs and a live `check_coin` preview. |
+| **Scoreboard** | Traps caught and blocked with replayable sell checks, missed honeypots, and factual launch-cohort patterns. |
 
 ## How it works
 
-The live site is one service, [`apps/edge`](apps/edge): it follows its chain's head, keeps recent launches in
-memory, runs the checks and serves the web app ([`apps/web`](apps/web)). The same image builds for either chain:
-`EKO_CHAIN` (`elysium` or `robinhood`) picks it at start-up, and the web app and landing are built for it.
+The live site is one service, [`apps/edge`](apps/edge): it follows its chain's head, keeps recent launches and probes
+incrementally persisted in SQLite WAL (`apps/edge/src/snapshot-db.ts`) with block-cursor fast resume across restarts,
+streams live `radar`, `pairs`, and `feed` deltas over WebSocket (`apps/edge/src/ws.ts`), runs deterministic checks and
+sell simulations, and serves both the terminal ([`apps/web`](apps/web)) and landing/docs ([`apps/landing`](apps/landing)).
+The same image builds for either chain: `EKO_CHAIN` (`robinhood` or `elysium`) picks it at start-up.
 
 **No custom EKO contracts are deployed or required for the live terminal.** EKO reads chain state and routes wallet
 trades directly against Robinhood Chain's existing Pons, Pangea, long.xyz, and Uniswap v4 contracts. Every graded
-verdict is block-stamped (`asOfBlock`, `receipt.status: "block_stamped"`) with replayable sell-check details rather
-than relying on an on-chain notary registry.
+verdict is block-stamped (`asOfBlock`, `receipt.status: "block_stamped"`) with a deterministic `keccak256` hash over
+the canonical verdict and sell-check simulation payload (`apps/edge/src/assess.ts`), rather than relying on an on-chain
+notary registry.
 
 | Path | What is there |
 |---|---|
-| [`apps/edge`](apps/edge) | The live server: chain tracker, checks, graduation, the read API |
+| [`apps/edge`](apps/edge) | The live server: chain tracker, SQLite WAL persistence, checks, smart early-buyer indexer, WS deltas, MCP, and API |
 | [`apps/web`](apps/web) | The terminal (React, Vite) |
-| [`packages/chain`](packages/chain) | Both chains' contracts, launchpad decoders, the sell-check simulation, the metered RPC client |
-| [`packages/playbooks`](packages/playbooks) | The rules behind each verdict |
-| [`packages/shared`](packages/shared) | API contracts and feature flags |
-| [`docs`](docs) | Architecture, design and security notes |
+| [`apps/landing`](apps/landing) | Marketing landing, `/docs`, and `/whitepaper` |
+| [`packages/chain`](packages/chain) | Chain profiles, launchpad decoders, `eth_call` sell-check simulation, metered RPC client |
+| [`packages/playbooks`](packages/playbooks) | Deterministic rules behind each verdict |
+| [`packages/shared`](packages/shared) | API contracts, EKO score math, and feature flags |
+| [`docs`](docs) | Architecture, design, performance, and security notes |
 
 Other apps (`apps/server`, `apps/indexer`, `apps/engines`) and `contracts/` (`ReceiptsRegistry`) belong to an earlier,
 larger multi-service design kept in the workspace for tests; they are intentionally not deployed or used by the live

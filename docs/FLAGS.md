@@ -49,11 +49,15 @@ none), then `node scripts/public/publish.mjs --push --flags leaderboards,referra
 | Research | `deep_research` | a research service on the edge |
 | Perps | `perps_panel` | a perps market to connect to |
 | Arena | `arena` | design |
-| Wallet tags on the chart | `wallet_tags` | nothing: built (dev, snipers, bundles, top 10, fresh; `/v2/coins/:address/tags`) |
-| Dev profile | `dev_profile` | review: `/dev/<address>` and `/v2/devs/:address` from the history store (HISTORY_DB) |
-| Every launchpad (Robinhood Chain) | `more_launchpads` | nothing: built. Unlike the others it has no feature folder: the Robinhood adapter reads it (`apps/edge/src/chains/robinhood/`), so its code is public before it is on. Set it on `eko-edge-robinhood` (the pop-up writes to `eko-edge`). Demo data: `VITE_MOCKS=1 VITE_FLAGS=more_launchpads pnpm --filter @eko/web dev` adds three example long.xyz coins (quoted in TTWO, WETH and USDG; apps/web/src/mocks/demo/launchpads.ts). docs/robinhood/CHAIN-FACTS.md §9 |
-| Size check | `size_check` | nothing: a line under a buy's amount (trade panel `amount` place) |
-| Multichart | `multichart` | nothing: up to six coins live side by side, each in its own colour |
-| Paper trading | `paper_trading` | nothing: practice trades at real prices beside real trading (trade panel `mode` place) |
-| Simple view | `simple_mode` | nothing: a beginner view, the default on a first visit, with a Simple \| Full switch in the top bar (alternate `views` of /radar and /coin/:address, the top bar place, a walkthrough). Demo: `VITE_MOCKS=1 VITE_FLAGS=simple_mode` |
-| Dump test | `dump_test` | nothing: per coin, what the price would do if its insiders sold everything now, by group and all together, and what $100 held would then be worth (`/v2/coins/:address/dump`; the all-insiders figure on each Radar row as `extras.dump_test`). A glance tile after the verdict, a section at the top of Overview, a key fact on Simple's coin page, a sortable Dump column in both lists, and "Dump risk rose" alerts for watched and held coins. The figures are kept across restarts in dump.json beside the coin snapshot (`DUMP_SNAPSHOT` names the file or turns it off). Demo: `VITE_MOCKS=1 VITE_FLAGS=dump_test,simple_mode` |
+| Wallet tags & smart early buyers | `wallet_tags` | **live** on Robinhood Chain: dev, snipers, bundles, top 10, fresh (`/v2/coins/:address/tags`) plus factual repeat early-buyer signals (`/v2/coins/:address/smart-buyers`) |
+| Dev profile | `dev_profile` | **live** on Robinhood Chain: `/dev/<address>` and `/v2/devs/:address` from the history store (`HISTORY_DB`) |
+| Linked devs | `linked_devs` | **live** on Robinhood Chain: shared-funder deployer links from `HISTORY_DB` |
+| Tracked wallets | `wallet_tracker` | **live** on Robinhood Chain: `/wallets` feed plus 1-click inline `+ Track` buttons on coin wallet rows |
+| Dev sell alerts | `dev_sell_alerts` | **live** on Robinhood Chain: live alerts when tracked/watched coin deployers sell |
+| Exit check | `exit_check` | **live** on Robinhood Chain: round-trip exit check panel and alerts |
+| Every launchpad (Robinhood Chain) | `more_launchpads` | **live** on Robinhood Chain: Pons, Pangea, and long.xyz tracking and supported v4 routing (`apps/edge/src/chains/robinhood/`). Demo data: `VITE_MOCKS=1 VITE_FLAGS=more_launchpads pnpm --filter @eko/web dev`. `docs/robinhood/CHAIN-FACTS.md` §9 |
+| Size check | `size_check` | built (off): a line under a buy's amount (trade panel `amount` place) |
+| Multichart | `multichart` | built (off): up to six coins live side by side, each in its own colour |
+| Paper trading | `paper_trading` | built (off): practice trades at real prices beside real trading (trade panel `mode` place) |
+| Simple view | `simple_mode` | **live** on Robinhood Chain: beginner view, the default on a first visit, with a Simple \| Full switch in the top bar. Demo: `VITE_MOCKS=1 VITE_FLAGS=simple_mode` |
+| Dump test | `dump_test` | **live** on Robinhood Chain: per coin, what the price would do if its insiders sold everything now, by group and all together, and what $100 held would then be worth (`/v2/coins/:address/dump`; the all-insiders figure on each Radar row as `extras.dump_test`). Persisted across restarts in `dump.json` (`DUMP_SNAPSHOT`). Demo: `VITE_MOCKS=1 VITE_FLAGS=dump_test,simple_mode` |
