@@ -12,7 +12,7 @@
 .sv-tr .num,.sv-tr b.num{font-variant-numeric:tabular-nums}
 
 /* Header: the coin on top (ticker, name and tags, Watch), then one bar of its numbers under a rule. */
-.sv-tr-head{display:flex;flex-direction:column;gap:16px;margin:0 0 var(--sv-gap)}
+.sv-tr-head{display:flex;flex-direction:column;gap:16px;min-height:158px;contain:layout style;margin:0 0 var(--sv-gap)}
 .sv-tr-top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;min-width:0}
 .sv-tr-id{display:flex;flex-direction:column;gap:8px;min-width:0}
 .sv-tr-sym{margin:0;font:400 40px/1 var(--display);letter-spacing:-.04em;color:var(--ink);white-space:nowrap}
@@ -197,6 +197,7 @@ td.sv-side{font-family:var(--mono)}
 @media(max-width:700px){
   .sv-tr{--sv-gap:16px;--sv-pad:16px}
   .sv-tr.coin-page{padding:16px 16px 40px}
+  .sv-tr-head{min-height:238px}
   .sv-tr-sym{font-size:32px}
   .sv-tr-top{align-items:flex-start}
   .sv-tr-name{max-width:16ch}
@@ -212,7 +213,7 @@ td.sv-side{font-family:var(--mono)}
   .sv-pill{font-size:13px}
   .sv-score-figure b{font-size:52px}
   .sv-box{padding:16px}
-  .sv-tr .coin-chart{height:44vh}
+  .sv-tr .coin-chart{height:300px}
   .sv-trades-table th:nth-child(4),.sv-trades-table td:nth-child(4){display:none}
   .sv-trades-table td,.sv-trades-table th{padding:0 8px}
 }
