@@ -276,7 +276,7 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
     tiers: (['listener', 'reader', 'oracle', 'source'] as const).map(tier => ({ tier, minBalance: null, feeBps: 0,
       limits: { agents: 1, deepResearchPerDay: 0, loopBacktestsPerDay: 0, realtime: true }, perks: [] })),
     // Wallet trading when enabled (no fee); no receipts contract, burn or dev wallet.
-    trading: trading ? { liveEnabled: true, maxTradeUsd: trading.maxTradeUsd, routers: [...trading.routers], spenders: [...trading.spenders], permit2: trading.permit2 }
+    trading: trading ? { liveEnabled: true, maxTradeUsd: trading.maxTradeUsd, routers: [...trading.routers], spenders: [...trading.spenders], permit2: trading.permit2, quoteEndpoint: '/v1/trade/quote' }
       : { liveEnabled: false, maxTradeUsd: 0, routers: [], spenders: [] },
     contracts: {}, wallets: { burn: zeroAddress, dev: zeroAddress },
     burnBoard: { heroPctSupply: 0, heroUsd24h: 0 }, drops: [], loops: { maxBars: 10000, syncMaxBars: 2000 }, exampleScans: [] as Address[],

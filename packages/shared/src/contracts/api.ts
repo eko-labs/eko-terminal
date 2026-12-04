@@ -54,6 +54,8 @@ export const PublicConfigSchema = z.object({
     spenders: z.array(AddressSchema),
     /** Permit2, when a listed router settles through it (Uniswap v4 sells): the target of the Permit2 approval step. */
     permit2: AddressSchema.optional(),
+    /** Public walletless guarded-quote & honeypot-simulation endpoint when live trading is enabled. */
+    quoteEndpoint: z.string().optional(),
   }),
   contracts: z.object({
     /** Absent while no receipts registry is deployed on this chain. */

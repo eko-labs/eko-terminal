@@ -253,6 +253,31 @@ export function mcpTools(d: McpDeps): Tool[] {
           if (waitSec > 0) { const n = (waiting.get(call.client) ?? 1) - 1; if (n > 0) waiting.set(call.client, n); else waiting.delete(call.client); }
         }
       } },
+    { name: 'guarded_quote', needsKey: false, readOnly: true,
+      description: `Live walletless ${text.tradeVenue} trade quote and guard simulation for a ${text.token}: quotes the on-chain route, runs the live buy-then-sell honeypot check and verdict guard, and returns guard.decision (allow, warn, or refuse) with price impact and exit cost. No wallet or API key required; EKO never signs or sends.`,
+      inputSchema: { type: 'object', properties: {
+        coin: coinArg,
+        side: { type: 'string', enum: ['buy', 'sell'], default: 'buy' },
+        amountUsd: { type: 'number', exclusiveMinimum: 0, maximum: 1000, default: 25 },
+        slippageBps: { type: 'integer', minimum: 10, maximum: 5000, default: 100 },
+        riskMode: { type: 'string', enum: ['safe', 'balanced', 'degen'], default: 'balanced' },
+      }, required: ['coin'], additionalProperties: false },
+      run: async (args) => {
+        if (!d.trading) throw new ToolError('Trading quotes are not enabled on this deployment.');
+        if (typeof args.coin !== 'string' || !isAddress(args.coin, { strict: false })) throw new ToolError('coin must be an address.');
+        const side = args.side === 'sell' ? 'sell' : 'buy';
+        const amountUsd = args.amountUsd === undefined ? 25 : Number(args.amountUsd);
+        const slippageBps = args.slippageBps === undefined ? 100 : Number(args.slippageBps);
+        const riskMode = args.riskMode === 'safe' || args.riskMode === 'degen' ? args.riskMode : 'balanced';
+        if (!(amountUsd > 0) || !Number.isFinite(amountUsd)) throw new ToolError('amountUsd must be a positive number.');
+        if (!(slippageBps >= 10 && slippageBps <= 5000) || !Number.isInteger(slippageBps)) throw new ToolError('slippageBps must be an integer between 10 and 5000.');
+        try {
+          return await d.trading.quote({ coin: getAddress(args.coin), side, amountUsd, slippageBps, riskMode }, null);
+        } catch (e) {
+          const err = e as { message?: string };
+          throw new ToolError(err.message || 'Could not simulate a guarded quote for this coin.');
+        }
+      } },
     { name: 'preflight', needsKey: true, readOnly: false,
       description: `Ask EKO before every order: checks one buy or sell of a ${text.token} against your owner's policy and the coin's live check. Returns allow, deny or needs_approval (the owner approves in Mission Control; call again with the same clientOrderRef). Advice only: EKO places no orders. Use a fresh clientOrderRef per order.`,
       inputSchema: { type: 'object', properties: { clientOrderRef: { type: 'string', pattern: '^[A-Za-z0-9_.:-]{8,64}$' }, coin: coinArg, side: { type: 'string', enum: ['buy', 'sell'] },
@@ -322,7 +347,7 @@ export function mcpInstructions(d: Pick<McpDeps, 'edge'>): string {
   const chain = d.edge.chain.profile, covers = list(chain.launchpads.map(l => l.name));
   return `EKO checks every coin launched on ${chain.name} on ${covers} for buyer risk, with a verdict and an EKO score (0-100; the band matches the verdict). `
     + 'Find coins with coins (filters and sorts) or new_launches; wait for news with watch (long-poll with a cursor) instead of polling; '
-    + 'call coin_verdict before buying. With an agent key from Mission Control: call preflight before every order, then trade_prepare for an unsigned transaction '
+    + 'call coin_verdict or guarded_quote before buying. With an agent key from Mission Control: call preflight before every order, then trade_prepare for an unsigned transaction '
     + 'your own wallet signs (EKO never signs, sends or holds keys), and write your reasoning with journal; your owner watches each call live. '
     + UNTRUSTED_NOTICE;
 }

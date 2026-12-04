@@ -283,3 +283,44 @@ describe('live activity for the agent\'s owner', () => {
     await app.close();
   });
 });
+
+describe('public guarded_quote and /v1/config discovery', () => {
+  it('exposes trading.quoteEndpoint and mcp.tools on /v1/config and runs walletless guarded_quote over /mcp', async () => {
+    const chain = robinhoodChain(rhRegistry, { moreLaunchpads: true }), tracker = new Tracker(noRpc, chain);
+    const edge = new Edge(tracker, noRpc, chain, { latest: 3000, get: async () => 3000 }, { now: () => NOW * 1000 });
+    const coin = A(42);
+    const calls: { req: unknown; wallet: unknown }[] = [];
+    const fakeTrading = {
+      routers: [A(101)], spenders: [A(102)], permit2: A(103),
+      quote: async (req: { coin: string; side: string; amountUsd: number; slippageBps: number; riskMode?: string }, wallet: string | null) => {
+        calls.push({ req, wallet });
+        return {
+          id: 'q_test', coin: req.coin, side: req.side, amountUsd: req.amountUsd, binding: true,
+          amountIn: '1000', valueWei: '1000', networkFeeUsd: 0.01,
+          route: { venue: 'uniswap_v4', executable: true },
+          expectedOut: '5000', minOut: '4950', priceImpactBps: 12, buyTaxPct: 0, sellTaxPct: 0, exitCostPct: 1.5,
+          fee: { bps: 0, usd: 0, destination: null }, approvals: [],
+          guard: { decision: 'refuse', checks: [{ code: 'honeypot', status: 'refuse', label: 'Simulated sell reverted.' }] },
+          expiresAt: new Date((NOW + 30) * 1000).toISOString(), asOfBlock: 9_000_000,
+        };
+      },
+    } as unknown as NonNullable<Parameters<typeof buildServer>[1]>['trading'];
+    const app = buildServer(edge, { rpc: noRpc, trading: fakeTrading });
+
+    const cfg = (await app.inject({ method: 'GET', url: '/v1/config' })).json();
+    expect(cfg.trading.quoteEndpoint).toBe('/v1/trade/quote');
+    expect(cfg.mcp.endpoint).toBe('/mcp');
+    expect(cfg.mcp.tools).toContain('guarded_quote');
+
+    // Public call with NO API key and NO wallet succeeds and returns live guard decision.
+    const res = (await app.inject({
+      method: 'POST', url: '/mcp',
+      headers: { 'content-type': 'application/json' },
+      payload: { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'guarded_quote', arguments: { coin, amountUsd: 50, riskMode: 'safe' } } },
+    })).json();
+    expect(res.result.isError).toBeUndefined();
+    expect(res.result.structuredContent.guard.decision).toBe('refuse');
+    expect(calls).toEqual([{ req: { coin, side: 'buy', amountUsd: 50, slippageBps: 100, riskMode: 'safe' }, wallet: null }]);
+    await app.close();
+  });
+});

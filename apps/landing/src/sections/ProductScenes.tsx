@@ -448,7 +448,7 @@ export function Harness() {
         </>
       }
       description="Connect Claude Code, Cursor, or any MCP agent directly to POST /mcp for live verdicts, preflight checks, dump tests, and unsigned trade preparation."
-      footnote="Live stateless MCP server at POST /mcp (11 tools: coin_verdict, coin_card, playbook_match, deployer_history, new_launches, coins, watch, preflight, trade_prepare, journal, dump_test) and setup packs at /v1/packs. External-agent preflight checks are advisory; EKO never holds keys or signs transactions. Hosted autonomous agents and Loop Lab remain planned drops."
+      footnote="Live stateless MCP server at POST /mcp (12 tools: coin_verdict, coin_card, playbook_match, deployer_history, new_launches, coins, watch, guarded_quote, preflight, trade_prepare, journal, dump_test), public walletless guarded quotes at POST /v1/trade/quote, and setup packs at /v1/packs. External-agent preflight checks are advisory; EKO never holds keys or signs transactions. Hosted autonomous agents and Loop Lab remain planned drops."
     >
       <div className="ps-feature-layout">
         <motion.div
@@ -562,7 +562,7 @@ export function Harness() {
           transition={{ duration: 0.75, delay: 0.18 }}
           className="ps-feature-copy"
         >
-          <span className="ps-eyebrow">LIVE AT POST /MCP · 11 TOOLS</span>
+          <span className="ps-eyebrow">LIVE AT POST /MCP · 12 TOOLS</span>
           <h3>
             Check every coin
             <br />
@@ -573,9 +573,10 @@ export function Harness() {
               Call <code>coin_verdict</code>, <code>coin_card</code>, <code>dump_test</code>, and{" "}
               <code>deployer_history</code> directly over stateless HTTP MCP.
             </Feature>
-            <Feature title="Run preflight & unsigned quotes.">
-              Call <code>preflight</code> before an order and <code>trade_prepare</code> for
-              non-custodial unsigned calldata your wallet signs.
+            <Feature title="Simulate guarded quotes &amp; preflight.">
+              Call <code>guarded_quote</code> or <code>POST /v1/trade/quote</code> with no wallet to
+              verify live router quotes and honeypot blocking, then <code>preflight</code> and{" "}
+              <code>trade_prepare</code> for unsigned calldata.
             </Feature>
             <Feature title="Keep humans in the loop.">
               Write agent reasoning with <code>journal</code> and stream events via{" "}
