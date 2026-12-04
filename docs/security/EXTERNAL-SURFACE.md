@@ -105,7 +105,7 @@ are refreshed, without changing release settings or record semantics.
 
 <!-- generated census: node scripts/check-doc-surface.mjs --write -->
 
-Measured: **604/604 (100.00%)** documented. Minimum: **90%**.
+Measured: **609/609 (100.00%)** documented. Minimum: **90%**.
 
 | Entry | Kind | Source (file:line) | Doc comment |
 | --- | --- | --- | --- |
@@ -682,7 +682,12 @@ Measured: **604/604 (100.00%)** documented. Minimum: **90%**.
 | `ReceiptOutbox.get` | method | [packages/db/src/receipt-outbox.ts:206](../../packages/db/src/receipt-outbox.ts#L206) | Yes |
 | `guardScoreHash` | function | [packages/playbooks/src/guard-scoring.ts:20](../../packages/playbooks/src/guard-scoring.ts#L20) | Yes |
 | `evaluateGuardV2` | function | [packages/playbooks/src/guard-scoring.ts:48](../../packages/playbooks/src/guard-scoring.ts#L48) | Yes |
-| `assembleVerdict` | function | [packages/playbooks/src/verdict.ts:133](../../packages/playbooks/src/verdict.ts#L133) | Yes |
+| `compactUsd` | function | [packages/playbooks/src/verdict.ts:29](../../packages/playbooks/src/verdict.ts#L29) | Yes |
+| `sharePct` | function | [packages/playbooks/src/verdict.ts:38](../../packages/playbooks/src/verdict.ts#L38) | Yes |
+| `ageWords` | function | [packages/playbooks/src/verdict.ts:45](../../packages/playbooks/src/verdict.ts#L45) | Yes |
+| `assembleVerdict` | function | [packages/playbooks/src/verdict.ts:183](../../packages/playbooks/src/verdict.ts#L183) | Yes |
+| `marketCapContext` | function | [packages/playbooks/src/verdict.ts:196](../../packages/playbooks/src/verdict.ts#L196) | Yes |
+| `partialHistoryReason` | function | [packages/playbooks/src/verdict.ts:209](../../packages/playbooks/src/verdict.ts#L209) | Yes |
 | `actualBindingHash` | function | [packages/policy/src/actual-order.ts:18](../../packages/policy/src/actual-order.ts#L18) | Yes |
 | `executionPolicyHash` | function | [packages/policy/src/actual-order.ts:26](../../packages/policy/src/actual-order.ts#L26) | Yes |
 | `actualStateHash` | function | [packages/policy/src/actual-order.ts:36](../../packages/policy/src/actual-order.ts#L36) | Yes |

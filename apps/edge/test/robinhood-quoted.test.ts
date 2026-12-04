@@ -82,7 +82,9 @@ describe('quote prices (more_launchpads)', () => {
     expect(pickStockPrice([r('0x1', 218, 190_000), r('0x2', 219, 4_000), r('0x3', 214, 0, 0n)], 10_000, 0.03)).toEqual({ usd: 218, pool: '0x1' });
     expect(pickStockPrice([r('0x1', 218, 9_000)], 10_000, 0.03)).toEqual({ refused: 'no pool holds enough' });
     expect(pickStockPrice([r('0x1', 218, 50_000, 0n)], 10_000, 0.03)).toEqual({ refused: 'no pool holds enough' });
-    expect(pickStockPrice([r('0x1', 218, 190_000), r('0x2', 260, 20_000)], 10_000, 0.03)).toEqual({ refused: 'pools disagree' });
+    // A thin secondary pool (< 25% of primary depth) cannot veto a deep primary pool; a substantial one (>= 25%) does.
+    expect(pickStockPrice([r('0x1', 218, 190_000), r('0x2', 260, 20_000)], 10_000, 0.03)).toEqual({ usd: 218, pool: '0x1' });
+    expect(pickStockPrice([r('0x1', 218, 190_000), r('0x2', 260, 60_000)], 10_000, 0.03)).toEqual({ refused: 'pools disagree' });
     expect(pickStockPrice([r('0x1', 3e50, 190_000)], 10_000, 0.03)).toEqual({ refused: 'price out of range' });
   });
 
@@ -99,6 +101,7 @@ describe('quote prices (more_launchpads)', () => {
     const beacon: Record<string, Hex> = { [stock]: `0x${'0'.repeat(24)}${quoted.stock.beacon.slice(2)}`, [fake]: `0x${'0'.repeat(24)}${quoted.stock.beacon.slice(2)}`, [coin]: `0x${'0'.repeat(64)}` };
     const usdgPool = getAddress(reading('TTWO', 'USDG', 3000).pool), wethPool = getAddress(reading('TTWO', 'WETH', 3000).pool);
     const abi = parseAbi(['function getPool(address, address, uint24) view returns (address)', 'function slot0() view returns (uint160, int24, uint16, uint16, uint16, uint8, bool)',
+      'function observe(uint32[] secondsAgos) view returns (int56[] tickCumulatives, uint160[] secondsPerLiquidityCumulativeX128s)',
       'function liquidity() view returns (uint128)', 'function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)', 'function symbol() view returns (string)']);
     const mc = parseAbi(['struct Call3 { address target; bool allowFailure; bytes callData; }', 'struct Result { bool success; bytes returnData; }', 'function aggregate3(Call3[] calls) payable returns (Result[] returnData)']);
     const calls: string[] = [];
@@ -118,6 +121,12 @@ describe('quote prices (more_launchpads)', () => {
         if (functionName === 'getPool') { const [, q, fee] = args as [Address, Address, number];
           return ok(fee === 3000 ? (q.toLowerCase() === addrs.usdg.toLowerCase() ? usdgPool : wethPool) : zeroAddress); }
         if (functionName === 'slot0') return ok([c.target === usdgPool ? state.usdgPrice : state.wethPrice, 0, 0, 0, 0, 0, true]);
+        if (functionName === 'observe') {
+          const [secondsAgos] = args as [readonly number[]];
+          const sqrt = c.target === usdgPool ? state.usdgPrice : state.wethPrice;
+          const tick = BigInt(Math.round(Math.log((Number(sqrt) / 2 ** 96) ** 2) / Math.log(1.0001)));
+          return ok([[0n, tick * BigInt(secondsAgos[0] ?? 300)], [0n, 0n]]);
+        }
         if (functionName === 'liquidity') return ok(10n ** 20n);
         if (functionName === 'balanceOf') return ok(getAddress((args as [Address])[0]) === usdgPool ? state.usdgHeld : state.wethHeld);
         return { success: false, returnData: '0x' as Hex };

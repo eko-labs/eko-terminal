@@ -116,7 +116,7 @@ export function smartBuyersInCoin(
     if (!raw) continue;
     const w = raw.toLowerCase();
     if (skip.has(w)) continue;
-    const entry = index.get(w) ?? index.get(getAddress(w));
+    const entry = index.get(w);
     if (!entry) continue;
     const row = ledger.get(w) ?? { entry, buys: 0, spent: 0, received: 0 };
     const amt = native ? t.hype : 0;

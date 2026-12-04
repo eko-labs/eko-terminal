@@ -21,9 +21,16 @@ export function addressViolations(files, registryText) {
   // long.xyz's (Doppler) Airlock and pool hook, and the unbranded hookless launcher (measured on chain 2026-11-18,
   // chains/robinhood/profile.ts LONGXYZ and UNBRANDED_LAUNCHER; docs/robinhood/CHAIN-FACTS.md §8).
   for (const a of ['0xeb7C034704eF8Dcd2D32324c1545f62fB4aD0862', '0x4e3468951D49f2EEa976eD0D6e75fFCb44a9a544', '0x3194e32622C5D860a0572C74EdDa99dcfD8FC827']) allowed.add(a.toLowerCase());
-  // The beacon behind every Robinhood stock token (measured on chain 2026-11-18, chains/robinhood/profile.ts
-  // ROBINHOOD_STOCK_TOKEN; docs/robinhood/CHAIN-FACTS.md §9): a quote token is priced as a stock only with it.
-  allowed.add('0xe10b6f6B275de231345c20D14Ab812db62151b00'.toLowerCase());
+  // The beacon behind every Robinhood stock token and the verified canonical stock quote tokens (TTWO, NVDA) plus
+  // long.xyz reviewed modules (measured on chain 2026-11-18, chains/robinhood/profile.ts & price.ts; docs/robinhood/CHAIN-FACTS.md §3/§8/§9).
+  for (const a of [
+    '0xe10b6f6B275de231345c20D14Ab812db62151b00',
+    '0x5e81213613B6b86eab4c6c50D718d34359459786',
+    '0xD0601Ce157Db5BDc3162bBAC2A2c8af5320d9EEC',
+    '0x6f02324d20cc679d0e585290caa6b16bacbc0f77',
+    '0x9982538f41f2ae29ddb9d3d9307010052984fdbb',
+    '0x5f9eb5f6726fe88d5e39867967f5b833d2fa3215',
+  ]) allowed.add(a.toLowerCase());
   return files.flatMap(({ path, text }) => [...text.matchAll(/(?<![0-9a-fA-F])0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g)].flatMap(match => {
     const address = match[0].toLowerCase();
     if (allowed.has(address) || heritageTestnet.get(path)?.has(address)) return [];

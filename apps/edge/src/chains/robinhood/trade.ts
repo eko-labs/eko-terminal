@@ -182,6 +182,14 @@ export function robinhoodApprovalTx(approval: RobinhoodApproval, a: RobinhoodTra
 
 const hex = (n: bigint) => `0x${n.toString(16)}`;
 const call = async (rpc: Rpc, to: Address, data: Hex, block = 'latest') => await rpc.request({ method: 'eth_call', params: [{ to, data }, block] }) as Hex;
+/** Multicall3 on Robinhood Chain (4663; packages/chain/addresses.4663.yaml). */
+export const MULTICALL3: Address = '0xcA11bde05977b3631167028862bE2a173976CA11';
+const multicall3Abi = parseAbi([
+  'struct Call3 { address target; bool allowFailure; bytes callData; }',
+  'struct Result { bool success; bytes returnData; }',
+  'function aggregate3(Call3[] calls) payable returns (Result[] returnData)',
+]);
+const CURVE_BATCH_FNS = ['graduated', 'readyToGraduate', 'token', 'pairToken', 'getReserves', 'sellableTokens', 'realQuoteReserve', 'feeBps', 'creatorTaxBps', 'currentSnipeTaxBps'] as const;
 type CurveRead = 'getReserves' | 'sellableTokens' | 'realQuoteReserve' | 'feeBps' | 'creatorTaxBps' | 'graduated' | 'readyToGraduate' | 'token' | 'pairToken';
 type CurveValue<F extends CurveRead> = F extends 'getReserves' ? readonly [bigint, bigint] : F extends 'graduated' | 'readyToGraduate' ? boolean : F extends 'token' | 'pairToken' ? Address : bigint;
 async function readCurve<F extends CurveRead>(rpc: Rpc, curve: Address, functionName: F, block: string): Promise<CurveValue<F>> {
@@ -210,9 +218,51 @@ export interface PonsCurveState {
   quoteReserve: bigint; tokenReserve: bigint; sellable: bigint; realQuote: bigint;
   feeBps: bigint; creatorTaxBps: bigint; snipeTaxBps: bigint; graduated: boolean; readyToGraduate: boolean;
 }
-/** Read one curve at a block (all reads pinned to it). A graduated curve returns its flags with zero reserves. */
-export async function readPonsCurve(rpc: Rpc, route: Extract<RobinhoodRoute, { kind: 'curve' }>, block: bigint | 'latest' = 'latest'): Promise<PonsCurveState> {
+async function readPonsCurveBatched(rpc: Rpc, route: Extract<RobinhoodRoute, { kind: 'curve' }>, at: string, multicall3: Address): Promise<PonsCurveState | null> {
+  const calls = CURVE_BATCH_FNS.map(fn => ({
+    target: route.curve,
+    allowFailure: true,
+    callData: fn === 'currentSnipeTaxBps'
+      ? encodeFunctionData({ abi: PONS_CURVE_ABI, functionName: fn, args: [route.token] })
+      : encodeFunctionData({ abi: PONS_CURVE_ABI, functionName: fn } as never),
+  }));
+  let raw: Hex;
+  try {
+    raw = await call(rpc, multicall3, encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [calls] }), at);
+  } catch (error) {
+    // Never fan out into 10 direct calls when the RPC refused with a structured error (e.g. 429 rate limit).
+    if ((error as { status?: number }).status) throw error;
+    return null;
+  }
+  let results: readonly { success: boolean; returnData: Hex }[];
+  try {
+    results = decodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', data: raw });
+  } catch {
+    return null;
+  }
+  if (results.length !== CURVE_BATCH_FNS.length) return null;
+  const decode = <T>(i: number): T => {
+    const r = results[i]!;
+    if (!r.success || r.returnData === '0x') throw fail('route_unavailable', 'The curve could not be read');
+    return decodeFunctionResult({ abi: PONS_CURVE_ABI, functionName: CURVE_BATCH_FNS[i], data: r.returnData } as never) as T;
+  };
+  const graduated = decode<boolean>(0), readyToGraduate = decode<boolean>(1), token = decode<Address>(2), pair = decode<Address>(3);
+  if (!same(token, route.token)) throw fail('route_unavailable', 'The curve does not belong to this coin');
+  if (pair !== zeroAddress) throw fail('route_unavailable', 'Only native-ETH Pons curves are traded');
+  const none = { quoteReserve: 0n, tokenReserve: 0n, sellable: 0n, realQuote: 0n, feeBps: 0n, creatorTaxBps: 0n, snipeTaxBps: 0n, graduated, readyToGraduate };
+  if (graduated) return none;
+  const [quoteReserve, tokenReserve] = decode<readonly [bigint, bigint]>(4);
+  const sellable = decode<bigint>(5), realQuote = decode<bigint>(6), feeBps = decode<bigint>(7), creatorTaxBps = decode<bigint>(8), snipeTaxBps = decode<bigint>(9);
+  if (feeBps + snipeTaxBps + creatorTaxBps >= 10_000n || quoteReserve <= 0n || tokenReserve <= 0n || sellable > tokenReserve || realQuote > quoteReserve)
+    throw fail('route_unavailable', 'The curve state is not valid');
+  return { ...none, quoteReserve, tokenReserve, sellable, realQuote, feeBps, creatorTaxBps, snipeTaxBps };
+}
+
+/** Read one curve at a block (all reads pinned to it, batched through Multicall3). A graduated curve returns its flags with zero reserves. */
+export async function readPonsCurve(rpc: Rpc, route: Extract<RobinhoodRoute, { kind: 'curve' }>, block: bigint | 'latest' = 'latest', multicall3: Address = MULTICALL3): Promise<PonsCurveState> {
   const at = typeof block === 'bigint' ? hex(block) : block;
+  const batched = await readPonsCurveBatched(rpc, route, at, multicall3);
+  if (batched) return batched;
   const [graduated, readyToGraduate, token, pair] = await Promise.all([readCurve(rpc, route.curve, 'graduated', at), readCurve(rpc, route.curve, 'readyToGraduate', at),
     readCurve(rpc, route.curve, 'token', at), readCurve(rpc, route.curve, 'pairToken', at)]);
   if (!same(token, route.token)) throw fail('route_unavailable', 'The curve does not belong to this coin');

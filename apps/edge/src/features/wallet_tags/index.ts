@@ -1,6 +1,7 @@
 import { isAddress } from 'viem';
 import type { Feature, FeatureContext } from '../index.js';
 import type { CoinState } from '../../tracker.js';
+import { limiter } from '../../accounts.js';
 import { activityKey, usdBucket } from '../../memo.js';
 import { indexRepeatEarlyBuyers, smartBuyersInCoin, type RepeatEarlyBuyer } from '../../smart-wallets.js';
 import { markersBetween, walletTags, type FundingLookup, type WalletTags } from './tags.js';
@@ -34,6 +35,8 @@ export function register({ app, edge, store }: Pick<FeatureContext, 'app' | 'edg
   };
 
   let smartCache: { at: number; index: Map<string, RepeatEarlyBuyer> } | null = null;
+  const smartBuyersMemo = new WeakMap<CoinState, { key: string; value: ReturnType<typeof smartBuyersInCoin> }>();
+  const smartBuyersLimit = limiter(120, 60_000);
   const smartIndex = (nowSec: number): Map<string, RepeatEarlyBuyer> => {
     if (smartCache && nowSec >= smartCache.at && nowSec - smartCache.at < SMART_INDEX_TTL_SEC) return smartCache.index;
     const coins = edge.tracker.coins?.values() ?? [];
@@ -54,13 +57,23 @@ export function register({ app, edge, store }: Pick<FeatureContext, 'app' | 'edg
   });
 
   app.get<{ Params: { address: string } }>('/v2/coins/:address/smart-buyers', async (req, reply) => {
+    if (!smartBuyersLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests; slow down.' });
     const { address } = req.params;
     if (!isAddress(address, { strict: false })) return reply.code(400).send({ error: 'bad_request', message: 'Not an address.' });
     const coin = edge.tracker.coin(address);
     if (!coin) return reply.code(404).send({ error: 'not_found', message: `EKO follows ${edge.chain.profile.text.launches} from the last 24 hours on ${edge.chain.profile.name}; this coin is not one of them yet.` });
     const ctx = edge.ctx();
-    const excluded = new Set(edge.chain.excluded(coin).map(a => a.toLowerCase()));
-    const buyers = smartBuyersInCoin(coin, smartIndex(ctx.nowSec), excluded);
+    const index = smartIndex(ctx.nowSec);
+    const key = `${activityKey(coin)}:${smartCache?.at ?? 0}`;
+    const hit = smartBuyersMemo.get(coin);
+    let buyers: ReturnType<typeof smartBuyersInCoin>;
+    if (hit?.key === key) {
+      buyers = hit.value;
+    } else {
+      const excluded = new Set(edge.chain.excluded(coin).map(a => a.toLowerCase()));
+      buyers = smartBuyersInCoin(coin, index, excluded);
+      smartBuyersMemo.set(coin, { key, value: buyers });
+    }
     return { version: 1, coin: coin.token, asOfBlock: ctx.head, buyers };
   });
 }

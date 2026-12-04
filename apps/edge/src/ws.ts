@@ -20,6 +20,9 @@ const PAIRS_PER_COL = 60;
 const MAX_UPSERTS_PER_TICK = 40;
 const MAX_TICKS_PER_TICK = 25;
 const DELTA_THROTTLE_MS = 2_000;
+export const MAX_BUFFERED_BYTES = 256 * 1024;
+export const INBOUND_MSG_MAX = 60;
+export const INBOUND_WINDOW_MS = 10_000;
 const PAIR_COLUMNS = ['new', 'near_grad', 'migrated'] as const;
 const ADDRESS_CH_RE = /^(coin|flow):0x[0-9a-fA-F]{40}$/;
 const normalizeCh = (ch: string) => ADDRESS_CH_RE.test(ch) ? ch.toLowerCase() : ch;
@@ -136,11 +139,26 @@ export async function registerRealtime(
     return next;
   };
 
-  const send = (ws: WebSocket, msg: unknown) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
+  const writePayload = (ws: WebSocket, payload: string) => {
+    if (ws.readyState !== ws.OPEN) return;
+    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+      ws.close(1008, 'slow');
+      return;
+    }
+    ws.send(payload);
+  };
+  const send = (ws: WebSocket, msg: unknown) => {
+    if (ws.readyState !== ws.OPEN) return;
+    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+      ws.close(1008, 'slow');
+      return;
+    }
+    ws.send(JSON.stringify(msg));
+  };
   const broadcast = (targets: readonly WebSocket[], msg: unknown) => {
     if (!targets.length) return;
     const payload = JSON.stringify(msg);
-    for (const ws of targets) if (ws.readyState === ws.OPEN) ws.send(payload);
+    for (const ws of targets) writePayload(ws, payload);
   };
   const subscribersOf = (ch: string): WebSocket[] => {
     const out: WebSocket[] = [];
@@ -222,18 +240,43 @@ export async function registerRealtime(
     let ip = 'unknown'; try { ip = req.ip || ip; } catch { /* no socket address (in-process tests) */ }
     const held = perAddress.get(ip) ?? 0;
     if (held >= (opts.maxPerAddress ?? 20)) { socket.close(1013, 'too many sockets from this address'); return; }
+    const account = opts.accounts?.bySession(readCookie(req)) ?? null;
     perAddress.set(ip, held + 1); lastHeard.set(socket, now());
     clients.set(socket, new Set());
-    const account = opts.accounts?.bySession(readCookie(req)) ?? null;
     if (account) owner.set(socket, account.id);
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      const subs = clients.get(socket);
+      if (subs) {
+        for (const ch of subs) if (ADDRESS_CH_RE.test(ch)) untrackAddressSub(ch, socket);
+      }
+      clients.delete(socket); owner.delete(socket); lastHeard.delete(socket);
+      const n = (perAddress.get(ip) ?? 1) - 1; if (n > 0) perAddress.set(ip, n); else perAddress.delete(ip);
+      clearUnusedSnapshots();
+    };
+    socket.on('close', cleanup);
     send(socket, { t: 'hello', serverTime: now(), session: account ? 'user' : 'anon', delayedSec: 0 });
+    let inboundCount = 0;
+    let inboundWindowStart = now();
     socket.on('message', (raw: Buffer) => {
-      lastHeard.set(socket, now());
+      const ts = now();
+      if (ts - inboundWindowStart >= INBOUND_WINDOW_MS) {
+        inboundWindowStart = ts;
+        inboundCount = 0;
+      }
+      if (++inboundCount > INBOUND_MSG_MAX) {
+        socket.close(1008, 'rate_limited');
+        return;
+      }
+      lastHeard.set(socket, ts);
       let msg: { op?: string; ch?: unknown };
       try { msg = JSON.parse(raw.toString('utf8')); } catch { return; }
-      if (msg.op === 'ping') return send(socket, { t: 'pong', serverTime: now() });
+      if (msg.op === 'ping') return send(socket, { t: 'pong', serverTime: ts });
       if ((msg.op === 'sub' || msg.op === 'unsub') && Array.isArray(msg.ch)) {
-        const subs = clients.get(socket)!;
+        const subs = clients.get(socket);
+        if (!subs) return;
         for (const rawCh of msg.ch.slice(0, 64)) {
           if (typeof rawCh !== 'string' || rawCh.length > 80) continue;
           const ch = normalizeCh(rawCh);
@@ -251,15 +294,6 @@ export async function registerRealtime(
         }
         if (msg.op === 'unsub') clearUnusedSnapshots();
       }
-    });
-    socket.on('close', () => {
-      const subs = clients.get(socket);
-      if (subs) {
-        for (const ch of subs) if (ADDRESS_CH_RE.test(ch)) untrackAddressSub(ch, socket);
-      }
-      clients.delete(socket); owner.delete(socket); lastHeard.delete(socket);
-      const n = (perAddress.get(ip) ?? 1) - 1; if (n > 0) perAddress.set(ip, n); else perAddress.delete(ip);
-      clearUnusedSnapshots();
     });
   };
   app.get('/v1/ws', { websocket: true }, handler);

@@ -38,6 +38,8 @@ export interface TradeDeps {
   maxTradeUsd: number;
   now?: () => number;
   onOrder?: (accountId: string, order: TradeOrder) => void;
+  /** Optional overrides for signed-out quote throttling and RPC sub-budgeting (tests). */
+  anonLimits?: { perIpPerMin?: number; perMin?: number; rpcPerMin?: number; rpcInFlight?: number };
 }
 
 interface StoredQuote { quote: TradeQuote; route: TradeRoute; amountIn: bigint; minOut: bigint; at: number }
@@ -51,7 +53,10 @@ export const TRADE_RPC_PER_MIN = 400, TRADE_RPC_IN_FLIGHT = 8;
 /** Quotes from signed-out clients, all together, a minute: they share a slice of trading's budget, never all of it.
  *  Identical signed-out requests share one quote for ANON_QUOTE_SHARE_MS (most visitors look at the default amount), so
  *  this counts distinct coin, side and amount combinations, not visitors. */
-export const ANON_QUOTES_PER_MIN = 80, ANON_QUOTE_SHARE_MS = 4000;
+export const ANON_QUOTES_PER_MIN = 80, ANON_QUOTES_PER_IP_MIN = 20, ANON_QUOTE_SHARE_MS = 4000;
+/** Signed-out quotes' sub-budget of trading's RPC: strictly smaller than TRADE_RPC_*, so anonymous traffic cannot
+ *  starve signed-in quotes or order simulations. */
+export const ANON_RPC_PER_MIN = 120, ANON_RPC_IN_FLIGHT = 3;
 
 /**
  * Trading's own budget on the shared RPC: quotes, order simulations and receipt checks from every route (web, MCP)
@@ -79,11 +84,19 @@ export class Trading {
   // Per wallet and per account (web or agent, `agent:<id>`): the same limits whichever route asks.
   private readonly quoteLimit = limiter(QUOTES_PER_MIN, 60_000);
   private readonly orderLimit = limiter(ORDERS_PER_MIN, 60_000);
-  private readonly anonQuotes = limiter(ANON_QUOTES_PER_MIN, 60_000);
+  private readonly anonQuotes: ReturnType<typeof limiter>;
+  private readonly anonIpQuotes: ReturnType<typeof limiter>;
+  private readonly anonRpc: Rpc;
   readonly chain: ChainAdapter;
   /** What the wallet calls and approves, for the public config. */
   readonly routers: Address[]; readonly spenders: Address[]; readonly permit2: Address;
   constructor(private readonly d: TradeDeps) {
+    this.anonQuotes = limiter(d.anonLimits?.perMin ?? ANON_QUOTES_PER_MIN, 60_000);
+    this.anonIpQuotes = limiter(d.anonLimits?.perIpPerMin ?? ANON_QUOTES_PER_IP_MIN, 60_000);
+    this.anonRpc = budgetedRpc(d.rpc, {
+      perMin: d.anonLimits?.rpcPerMin ?? ANON_RPC_PER_MIN,
+      inFlight: d.anonLimits?.rpcInFlight ?? ANON_RPC_IN_FLIGHT,
+    });
     this.chain = chainOf(d.chain);
     ({ routers: this.routers, spenders: this.spenders, permit2: this.permit2 } = this.chain.trade);
     d.db.exec(`CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, account_id TEXT NOT NULL, wallet TEXT NOT NULL, quote_id TEXT NOT NULL, idem TEXT NOT NULL,
@@ -104,8 +117,10 @@ export class Trading {
 
   private readonly anonShared = new Map<string, { quote: TradeQuote; at: number }>();
   private readonly anonPending = new Map<string, Promise<TradeQuote>>();
-  async quote(input: TradeQuoteRequest, wallet: Address | null): Promise<TradeQuote> {
+  async quote(input: TradeQuoteRequest, wallet: Address | null, clientKey?: string): Promise<TradeQuote> {
     if (wallet) return this.quoteFresh(input, wallet);
+    if (clientKey !== undefined && !this.anonIpQuotes(clientKey))
+      throw Object.assign(new Error('Too many quotes. Try again in a minute.'), { code: 'rate_limited', status: 429 });
     const key = JSON.stringify(input), hit = this.anonShared.get(key), now = Date.now();
     if (hit && now - hit.at < ANON_QUOTE_SHARE_MS) return hit.quote;
     const pending = this.anonPending.get(key);
@@ -139,7 +154,8 @@ export class Trading {
       if (bal < amountIn) amountIn = bal;
     }
     if (amountIn <= 0n) throw Object.assign(new Error(buy ? 'Amount too small.' : 'Nothing to sell.'), { code: 'amount_out_of_range', status: 400 });
-    const q = await venue.quote(this.d.rpc, route, input.side, amountIn)
+    const rpc = wallet ? this.d.rpc : this.anonRpc;
+    const q = await venue.quote(rpc, route, input.side, amountIn)
       // A venue's own refusal (a closed curve, a buy that would complete it) keeps its code and words; anything else is a failed quote.
       .catch((error: unknown) => { throw (error as { status?: number }).status ? error : Object.assign(new Error('The pool would not quote this trade.'), { code: 'quote_failed', status: 409 }); });
     const expectedOut = q.expectedOut, gas = q.gas ?? DEFAULT_SWAP_GAS;
@@ -147,7 +163,7 @@ export class Trading {
     // Price impact against the last trade's price: what the quote pays per token versus the market (unless the route's own quoter measured it).
     const execPrice = buy ? Number(amountIn) / Math.max(1, Number(expectedOut)) : Number(expectedOut) / Math.max(1, Number(amountIn));
     const impactBps = q.priceImpactBps ?? (priceHype > 0 ? Math.max(0, Math.round((buy ? execPrice / priceHype - 1 : 1 - execPrice / priceHype) * 10_000)) : 0);
-    const gasPrice = BigInt(await this.d.rpc.request({ method: 'eth_gasPrice', params: [] }) as Hex);
+    const gasPrice = BigInt(await rpc.request({ method: 'eth_gasPrice', params: [] }) as Hex);
     const checks = this.guard(a, impactBps, buy);
     const decision = checks.some(c => c.status === 'refuse') ? 'refuse' : checks.some(c => c.status === 'warn') ? 'warn' : 'allow';
     // The approvals the call needs, less those the wallet already gave. The web app refuses a Permit2 allowance that lasts
@@ -329,7 +345,7 @@ export function registerTradeRoutes(app: FastifyInstance, trading: Trading, auth
     const parsed = TradeQuoteRequestSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'bad_request', message: 'Malformed quote request.' });
     const a = auth.account(req);
-    try { return await trading.quote(parsed.data, a?.wallet ?? null); } catch (error) { return send(reply, error); }
+    try { return await trading.quote(parsed.data, a?.wallet ?? null, req.ip); } catch (error) { return send(reply, error); }
   });
   const orderLimit = limiter(ORDERS_PER_MIN, 60_000), orderAddressLimit = limiter(ORDERS_PER_MIN_PER_ADDRESS, 60_000);
   app.post<{ Body: { quoteId?: unknown; idempotencyKey?: unknown; acknowledged?: unknown } }>('/v1/trade/order', async (req, reply) => {

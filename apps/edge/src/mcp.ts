@@ -37,7 +37,7 @@ export const COIN_SORTS = ['hottest', 'newest', 'score', 'marketCap', 'volume', 
 const BANDS = ['danger', 'careful', 'ok'] as const;
 const VERDICTS = ['clear', 'info', 'monitor', 'danger', 'pending'] as const;
 
-interface CallContext { client: string; signal: AbortSignal }
+interface CallContext { client: string; ip?: string; signal: AbortSignal }
 type ToolHandler = (args: Record<string, unknown>, agent: AgentRow | null, call?: CallContext) => Promise<unknown>;
 interface Tool { name: string; description: string; inputSchema: Record<string, unknown>; needsKey: boolean; readOnly: boolean; run: ToolHandler; flag?: FlagName }
 
@@ -241,6 +241,8 @@ export function mcpTools(d: McpDeps): Tool[] {
         if (args.kinds !== undefined && (!Array.isArray(args.kinds) || args.kinds.some(k => !WATCH_KINDS.includes(k)))) throw new ToolError(`kinds must be a list of ${WATCH_KINDS.join(', ')}.`);
         if (args.coin !== undefined && (typeof args.coin !== 'string' || !isAddress(args.coin, { strict: false }))) throw new ToolError('coin must be a token address.');
         const waitSec = num(args.waitSec, 'waitSec', 0, MAX_WAIT_SEC) ?? 20, limit = num(args.limit, 'limit', 1, 100) ?? 50;
+        if (!Number.isInteger(waitSec)) throw new ToolError('waitSec must be an integer.');
+        if (!Number.isInteger(limit)) throw new ToolError('limit must be an integer.');
         if (!watchLimit(call.client)) throw new ToolError(`Watch is limited to ${WATCH_PER_MIN} calls a minute; wait for the reply before asking again.`);
         const held = waiting.get(call.client) ?? 0;
         if (waitSec > 0 && (held >= WAITERS_PER_CLIENT || d.watch.waiting >= WAITERS_TOTAL)) throw new ToolError(`At most ${WAITERS_PER_CLIENT} watch calls may wait at once; wait for one to return.`);
@@ -262,7 +264,7 @@ export function mcpTools(d: McpDeps): Tool[] {
         slippageBps: { type: 'integer', minimum: 10, maximum: 5000, default: 100 },
         riskMode: { type: 'string', enum: ['safe', 'balanced', 'degen'], default: 'balanced' },
       }, required: ['coin'], additionalProperties: false },
-      run: async (args) => {
+      run: async (args, _agent, call = { client: 'local', signal: new AbortController().signal }) => {
         if (!d.trading) throw new ToolError('Trading quotes are not enabled on this deployment.');
         if (typeof args.coin !== 'string' || !isAddress(args.coin, { strict: false })) throw new ToolError('coin must be an address.');
         const side = args.side === 'sell' ? 'sell' : 'buy';
@@ -272,10 +274,11 @@ export function mcpTools(d: McpDeps): Tool[] {
         if (!(amountUsd > 0) || !Number.isFinite(amountUsd)) throw new ToolError('amountUsd must be a positive number.');
         if (!(slippageBps >= 10 && slippageBps <= 5000) || !Number.isInteger(slippageBps)) throw new ToolError('slippageBps must be an integer between 10 and 5000.');
         try {
-          return await d.trading.quote({ coin: getAddress(args.coin), side, amountUsd, slippageBps, riskMode }, null);
+          return await d.trading.quote({ coin: getAddress(args.coin), side, amountUsd, slippageBps, riskMode }, null, call.ip ?? call.client);
         } catch (e) {
-          const err = e as { message?: string };
-          throw new ToolError(err.message || 'Could not simulate a guarded quote for this coin.');
+          const err = e as { status?: number; message?: string };
+          if (err.status) throw new ToolError(err.message || 'Could not simulate a guarded quote for this coin.');
+          throw e;
         }
       } },
     { name: 'preflight', needsKey: true, readOnly: false,
@@ -399,7 +402,7 @@ export function registerMcp(app: FastifyInstance, d: McpDeps): McpPlace & { tool
           // The owner's live view (Mission Control) hears of every call made with one of their agent's keys.
           const seen = (r: { ok: true; out: unknown } | { ok: false; error: string }) => { if (agent && d.activity) { try { d.activity.record(agent, tool.name, args, r, performance.now() - started); } catch { /* the live view never fails a call */ } } };
           try {
-            const out = await tool.run(args, agent, { client: key, signal: gone.signal });
+            const out = await tool.run(args, agent, { client: key, ip: req.ip, signal: gone.signal });
             seen({ ok: true, out });
             return rpc(m.id, { content: [{ type: 'text', text: JSON.stringify(out) }], structuredContent: out as Record<string, unknown> });
           } catch (e) {

@@ -55,6 +55,18 @@ export const ACTIVE_PER_ROUND = 12;
 export const ACTIVE_ROUND_LOG_BUDGET = 12_000_000;
 /** A single history read stops (the coin is dropped and logged) past this many logs, whatever was estimated. */
 export const ACTIVE_COIN_LOG_LIMIT = 12_000_000;
+/** Most missing graduates fetched synchronously in one tracker tick (extras stay queued for later ticks). */
+export const MISSING_MAX_COINS_PER_TICK = 2;
+/** Most pending missing graduates queued at once (bounds memory under graduation bursts). */
+export const MISSING_QUEUE_LIMIT = 64;
+/** Most 100,000-block log pages read synchronously for one missing graduate in `missing()`. */
+export const MISSING_MAX_PAGES = 40;
+/** Most logs buffered in memory for one missing graduate in `missing()` (always <= ACTIVE_COIN_LOG_LIMIT). */
+export const MISSING_COIN_LOG_LIMIT = 100_000;
+/** Raised when a bounded history read exceeds its log cap so callers drop partial state without retrying. */
+class HistoryLimitError extends Error {
+  constructor(message: string) { super(message); this.name = 'HistoryLimitError'; }
+}
 /** Blocks in a day at Robinhood Chain's ~0.102 s blocks. */
 const DAY_BLOCKS = 847_000n;
 /** A history log with no estimate to go by: swaps and the transfers in their transactions. */
@@ -107,9 +119,14 @@ export const ROBINHOOD_KEEP_BLOCKS = 882_000n;
  * pieces that size, and a piece over the 10,000-log cap is halved until it fits.
  */
 const RATE_LIMITED = /quota|rate.?limit|too many requests|429/i;
-export function logsVia(rpc: Rpc) {
+export function logsVia(rpc: Rpc, maxLogs?: number) {
+  let total = 0;
+  const checkLimit = () => {
+    if (maxLogs !== undefined && total > maxLogs) throw new HistoryLimitError(`stopped after ${total} logs (limit ${maxLogs})`);
+  };
   const getLogs = async (filter: { address?: Address | Address[]; topics: (Hex | Hex[] | null)[] }, a: bigint, b: bigint): Promise<RawLog[]> => {
     if (b < a) return [];
+    checkLimit();
     if (b - a >= 100_000n) {
       // Four pieces at a time (in order in the result): a month of a coin's transfers is ~260 pieces.
       const spans: [bigint, bigint][] = [];
@@ -120,8 +137,15 @@ export function logsVia(rpc: Rpc) {
       return out.flat();
     }
     for (let attempt = 0; ; attempt++) {
-      try { return await rpc.request({ method: 'eth_getLogs', params: [{ ...filter, fromBlock: `0x${a.toString(16)}`, toBlock: `0x${b.toString(16)}` }] }) as RawLog[]; }
+      checkLimit();
+      try {
+        const res = await rpc.request({ method: 'eth_getLogs', params: [{ ...filter, fromBlock: `0x${a.toString(16)}`, toBlock: `0x${b.toString(16)}` }] }) as RawLog[];
+        total += res.length;
+        checkLimit();
+        return res;
+      }
       catch (error) {
+        if (error instanceof HistoryLimitError) throw error;
         // A rate limit says nothing about the span: wait and ask again (halving on it multiplied the calls and failed).
         if (RATE_LIMITED.test(String((error as Error).message)) && attempt < 6) { await new Promise(r => setTimeout(r, 500 * 2 ** attempt)); continue; }
         if (b - a < 200n) throw error;
@@ -149,8 +173,8 @@ export async function firstLog(rpc: Rpc, filter: { address?: Address | Address[]
  * The logs matching `filter` in [a, b], one 100,000-block page at a time in chain order, with at most `ahead` pages read
  * ahead: a long history is never held whole (an old coin's transfers are millions of logs).
  */
-export async function* pagesOf(rpc: Rpc, filter: { address?: Address | Address[]; topics: (Hex | Hex[] | null)[] }, a: bigint, b: bigint, ahead = 2): AsyncGenerator<RawLog[]> {
-  const getLogs = logsVia(rpc), pending: Promise<RawLog[]>[] = [];
+export async function* pagesOf(rpc: Rpc, filter: { address?: Address | Address[]; topics: (Hex | Hex[] | null)[] }, a: bigint, b: bigint, ahead = 2, maxLogs?: number): AsyncGenerator<RawLog[]> {
+  const getLogs = logsVia(rpc, maxLogs), pending: Promise<RawLog[]>[] = [];
   let x = a;
   const fill = () => {
     while (pending.length < ahead && x <= b) {
@@ -193,9 +217,9 @@ export interface RobinhoodChainOptions {
   moreLaunchpads?: boolean;
   /** The quote prices to use (tests); by default built with the ETH price in `price(rpc)`. */
   quotes?: QuotePrices;
-  /** The logs `active` may read for histories per round and per coin (tests); ACTIVE_ROUND_LOG_BUDGET and
-   *  ACTIVE_COIN_LOG_LIMIT by default. */
-  historyLogs?: { round?: number; coin?: number };
+  /** The logs `active` and `missing` may read for histories per round and per coin (tests); ACTIVE_ROUND_LOG_BUDGET,
+   *  ACTIVE_COIN_LOG_LIMIT / MISSING_COIN_LOG_LIMIT and MISSING_MAX_PAGES by default. */
+  historyLogs?: { round?: number; coin?: number; missingPages?: number };
 }
 
 /**
@@ -218,8 +242,18 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
     if (!q && quotes && !quotes.isRejected(token)) quotes.want(token);
     return q;
   };
-  // Graduations seen live for coins not followed, drained by `missing` on the next tick.
+  // Graduations seen live for coins not followed, drained in bounded batches by `missing` on later ticks.
   const pendingGraduates: { init: RawLog & { seenAt?: number }; token: Address; poolId: Hex }[] = [];
+  // Missing graduates skipped because their history exceeded tick bounds (never re-queued; `active` picks up busy ones).
+  const skippedMissing = new Set<string>();
+  const markSkippedMissing = (token: string) => {
+    const k = token.toLowerCase();
+    skippedMissing.add(k);
+    if (skippedMissing.size > 4_096) {
+      const oldest = skippedMissing.values().next().value;
+      if (oldest !== undefined) skippedMissing.delete(oldest);
+    }
+  };
   const topic = (a: Address) => `0x${a.slice(2).toLowerCase().padStart(64, '0')}` as Hex;
   // Busy pools EKO cannot follow (a Pons pool in USDG or a token, a long.xyz pool quoted in a coin EKO cannot price, a
   // key not rebuilt): not resolved again (active).
@@ -295,24 +329,44 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
     for await (const page of pagesOf(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, id] }, start, to)) feed(page);
     return true;
   }
-  /** A Pons graduate's history into `feed`, as graduateHistory reads it, page by page: its launch, its curve trades when it
-   *  launched after `keep`, its graduation, then its transfers and its pool's swaps. */
-  async function graduateHistoryPaged(rpc: Rpc, token: Address, id: Hex, keep: bigint, to: bigint, feed: (logs: RawLog[]) => void, estimate: (launch: bigint) => string | null): Promise<true | string> {
-    const launch = await launchOf(rpc, token, keep, to);
+  /** A Pons graduate's history into `feed`, page by page: its launch, its curve trades when it launched after `keep`,
+   *  its graduation, then its transfers and its pool's swaps. When `opts.maxLogs` is given, stops immediately once
+   *  cumulative emitted or fetched logs exceed that limit. */
+  async function graduateHistoryPaged(
+    rpc: Rpc,
+    token: Address,
+    id: Hex,
+    keep: bigint,
+    to: bigint,
+    feed: (logs: RawLog[]) => void,
+    estimate: (launch: bigint) => string | null,
+    opts?: { init?: RawLog; maxLogs?: number; ahead?: number },
+  ): Promise<true | string> {
+    const gradLimit = opts?.init ? BigInt(opts.init.blockNumber) : to;
+    const launch = await launchOf(rpc, token, keep < 0n ? 0n : keep, gradLimit);
     if (!launch) return 'no launch found';
     const l = decodeRobinhoodLog(launch, addrs);
     if (!l || l.kind !== 'launch') return 'launch not a native-ETH Pons launch';
     const start = BigInt(launch.blockNumber);
-    const init = await firstLog(rpc, { address: addrs.poolManager, topics: [INITIALIZE_TOPIC, id] }, start, to);
+    const init = opts?.init ?? await firstLog(rpc, { address: addrs.poolManager, topics: [INITIALIZE_TOPIC, id] }, start, to);
     if (!init) return 'no graduation found';
     const refused = estimate(start);
     if (refused) return refused;
     const gradBlock = BigInt(init.blockNumber);
-    feed([launch]);
-    if (start >= keep) for await (const page of pagesOf(rpc, { address: l.curve, topics: [[CURVE_BUY_TOPIC, CURVE_SELL_TOPIC]] }, start, gradBlock)) feed(page);
-    feed([init]);
-    for await (const page of pagesOf(rpc, { address: token, topics: [TRANSFER_TOPIC] }, start, to)) feed(page);
-    for await (const page of pagesOf(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, id] }, gradBlock, to)) feed(page);
+    const maxLogs = opts?.maxLogs;
+    const ahead = opts?.ahead ?? 2;
+    let emitted = 0;
+    const emit = (logs: RawLog[]) => {
+      emitted += logs.length;
+      if (maxLogs !== undefined && emitted > maxLogs) throw new HistoryLimitError(`stopped after ${emitted} logs (limit ${maxLogs})`);
+      feed(logs);
+    };
+    const rem = () => maxLogs !== undefined ? Math.max(0, maxLogs - emitted) : undefined;
+    emit([launch]);
+    if (start >= keep) for await (const page of pagesOf(rpc, { address: l.curve, topics: [[CURVE_BUY_TOPIC, CURVE_SELL_TOPIC]] }, start, gradBlock, ahead, rem())) emit(page);
+    emit([init]);
+    for await (const page of pagesOf(rpc, { address: token, topics: [TRANSFER_TOPIC] }, start, to, ahead, rem())) emit(page);
+    for await (const page of pagesOf(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, id] }, gradBlock, to, ahead, rem())) emit(page);
     return true;
   }
 
@@ -324,18 +378,25 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
     const deployed = await deployBlock(rpc, token, before);
     return deployed === null ? null : (await getLogs(filter, deployed, deployed + 2_000n < before ? deployed + 2_000n : before))[0] ?? null;
   }
-  /** A graduate's history: its launch, transfers (holders), pool swaps, and its curve trades when it launched after `from`. */
+  /** A bounded graduate history read via graduateHistoryPaged (enforces page and log caps). */
   async function graduateHistory(rpc: Rpc, init: RawLog, token: Address, poolId: Hex, from: bigint, to: bigint): Promise<RawLog[]> {
-    const getLogs = logsVia(rpc), gradBlock = BigInt(init.blockNumber);
-    const launch = await launchOf(rpc, token, from < 0n ? 0n : from, gradBlock), l = launch ? decodeRobinhoodLog(launch, addrs) : null;
-    if (!launch || !l || l.kind !== 'launch') return [];
-    const start = BigInt(launch.blockNumber);
-    const [trades, transfers, swaps] = await Promise.all([
-      start >= from ? getLogs({ address: l.curve, topics: [[CURVE_BUY_TOPIC, CURVE_SELL_TOPIC]] }, start, gradBlock) : Promise.resolve([]),
-      getLogs({ address: token, topics: [TRANSFER_TOPIC] }, start, to),
-      getLogs({ address: addrs.poolManager, topics: [SWAP_TOPIC, poolId] }, gradBlock, to),
-    ]);
-    return [launch, ...trades, init, ...transfers, ...swaps];
+    const keep = from < 0n ? 0n : from;
+    const gradBlock = BigInt(init.blockNumber);
+    const coinLimit = Math.min(options.historyLogs?.coin ?? MISSING_COIN_LOG_LIMIT, ACTIVE_COIN_LOG_LIMIT);
+    const pageLimit = options.historyLogs?.missingPages ?? MISSING_MAX_PAGES;
+    const coinLogs: RawLog[] = [];
+    const spanPages = (a: bigint, b: bigint) => b < a ? 0 : Number((b - a) / 100_000n) + 1;
+    const estimate = (start: bigint) => {
+      const pages = (start >= keep ? spanPages(start, gradBlock) : 0) + spanPages(start, to) + spanPages(gradBlock, to);
+      return pages > pageLimit ? `too many pages (${pages} > ${pageLimit})` : null;
+    };
+    try {
+      const done = await graduateHistoryPaged(rpc, token, poolId, keep, to, (page) => { coinLogs.push(...page); }, estimate, { init, maxLogs: coinLimit, ahead: 1 });
+      return done === true ? coinLogs : [];
+    } catch (error) {
+      if (error instanceof HistoryLimitError) return [];
+      throw error;
+    }
   }
   /** Pons launches in [from, to] not followed yet, their curve trades, and the transfers of the ones that traded. */
   async function curveCoins(rpc: Rpc, from: bigint, to: bigint, known: (token: string) => boolean): Promise<RawLog[]> {
@@ -395,8 +456,10 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
       }
       const coin = e.token ? t.coin(e.token) : undefined;
       if (!coin) {
-        // A Pons graduation of a coin launched before EKO's memory: its history is fetched on the next tick.
-        if (e.kind === 'graduated' && !pendingGraduates.some(p => same(p.token, e.token))) pendingGraduates.push({ init: log, token: e.token, poolId: e.poolId });
+        // A Pons graduation of a coin launched before EKO's memory: queued (bounded) to be fetched in `missing`.
+        if (e.kind === 'graduated' && !skippedMissing.has(e.token.toLowerCase()) && !pendingGraduates.some(p => same(p.token, e.token)) && pendingGraduates.length < MISSING_QUEUE_LIMIT) {
+          pendingGraduates.push({ init: log, token: e.token, poolId: e.poolId });
+        }
         return;
       }
       const next = applyRobinhoodEvent(rh(coin), e, { addrs, ts });
@@ -548,13 +611,39 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
       if (opts?.coins !== false) out.push(...await curveCoins(rpc, from, to, (token) => known(token) || seen.has(token.toLowerCase())));
       return out;
     },
-    // A graduation seen live for a coin EKO does not follow (it launched before EKO's memory): fetched on the next tick.
+    // A graduation seen live for a coin EKO does not follow (it launched before EKO's memory): fetched in bounded pages
+    // (capped in coins/tick, pages, and logs <= ACTIVE_COIN_LOG_LIMIT) so a pathological history cannot OOM or stall tick().
     async missing(rpc, to, known) {
-      const wanted = pendingGraduates.splice(0);
+      const wanted = pendingGraduates.splice(0, MISSING_MAX_COINS_PER_TICK);
       const out: RawLog[] = [];
-      for (const { init, token, poolId } of wanted) if (!known(token)) {
-        try { out.push(...await graduateHistory(rpc, init, token, poolId, BigInt(init.blockNumber) - ROBINHOOD_KEEP_BLOCKS, to)); }
-        catch { if (Date.now() - Number(init.seenAt ?? Date.now()) < 600_000) pendingGraduates.push({ init: { ...init, seenAt: init.seenAt ?? Date.now() }, token, poolId }); }
+      const coinLimit = Math.min(options.historyLogs?.coin ?? MISSING_COIN_LOG_LIMIT, ACTIVE_COIN_LOG_LIMIT);
+      const pageLimit = options.historyLogs?.missingPages ?? MISSING_MAX_PAGES;
+      const spanPages = (a: bigint, b: bigint) => b < a ? 0 : Number((b - a) / 100_000n) + 1;
+      for (const { init, token, poolId } of wanted) {
+        if (known(token) || skippedMissing.has(token.toLowerCase())) continue;
+        const gradBlock = BigInt(init.blockNumber);
+        const keep = gradBlock > ROBINHOOD_KEEP_BLOCKS ? gradBlock - ROBINHOOD_KEEP_BLOCKS : 0n;
+        const coinLogs: RawLog[] = [];
+        const estimate = (start: bigint) => {
+          const pages = (start >= keep ? spanPages(start, gradBlock) : 0) + spanPages(start, to) + spanPages(gradBlock, to);
+          return pages > pageLimit ? `too many pages (${pages} > ${pageLimit}) for tick backfill` : null;
+        };
+        try {
+          const done = await graduateHistoryPaged(rpc, token, poolId, keep, to, (page) => { coinLogs.push(...page); }, estimate, { init, maxLogs: coinLimit, ahead: 1 });
+          if (done === true) {
+            out.push(...coinLogs);
+          } else {
+            markSkippedMissing(token);
+            console.log(JSON.stringify({ t: new Date().toISOString(), event: 'missing_graduate_skipped', token, why: done }));
+          }
+        } catch (error) {
+          if (error instanceof HistoryLimitError) {
+            markSkippedMissing(token);
+            console.log(JSON.stringify({ t: new Date().toISOString(), event: 'missing_graduate_skipped', token, why: error.message }));
+          } else if (Date.now() - Number(init.seenAt ?? Date.now()) < 600_000 && pendingGraduates.length < MISSING_QUEUE_LIMIT) {
+            pendingGraduates.push({ init: { ...init, seenAt: init.seenAt ?? Date.now() }, token, poolId });
+          }
+        }
       }
       return out;
     },

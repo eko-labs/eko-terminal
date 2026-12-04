@@ -208,9 +208,10 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   // Shared stale-while-revalidate cache per New pairs column: /pairs fires all three stages at once, so caching and
   // yielding cooperatively keeps /v2/pairs fast without freezing the event loop behind 100 synchronous assessments.
   const PAIRS_FRESH_MS = 3_000, PAIRS_STALE_MS = 60_000;
+  const VALID_STAGES = new Set<PairRow['column']>(['new', 'near_grad', 'migrated']);
   type PairsBody = { rows: PairRow[]; cursor: null; delayedSec: number; today: { launches: number; medianFirstScanSec: number | null; refused: number } };
-  const pairsCache = new Map<string, { at: number; body: PairsBody }>();
-  const pairsJobs = new Map<string, Promise<PairsBody>>();
+  const pairsCache = new Map<PairRow['column'], { at: number; body: PairsBody }>();
+  const pairsJobs = new Map<PairRow['column'], Promise<PairsBody>>();
   const buildPairsAsync = async (stage: PairRow['column']): Promise<PairsBody> => {
     const ctx = edge.ctx();
     // Pick the column's coins first (cheap), then build rows (each computes a verdict) cooperatively for the page only.
@@ -244,8 +245,12 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     pairsJobs.set(stage, job);
     return job;
   };
-  app.get<{ Querystring: { stage?: string } }>('/v2/pairs', async (req) => {
-    const stage = (req.query.stage ?? 'new') as PairRow['column'];
+  app.get<{ Querystring: { stage?: unknown } }>('/v2/pairs', async (req, reply) => {
+    const rawStage = req.query.stage;
+    if (rawStage !== undefined && (typeof rawStage !== 'string' || !VALID_STAGES.has(rawStage as PairRow['column']))) {
+      return fail(reply, 400, 'bad_request', 'stage must be new, near_grad, or migrated.');
+    }
+    const stage = (rawStage ?? 'new') as PairRow['column'];
     const hit = pairsCache.get(stage), age = hit ? Date.now() - hit.at : Infinity;
     if (hit && age < PAIRS_FRESH_MS) return hit.body;
     if (hit && age < PAIRS_STALE_MS) { void rebuildPairs(stage, true).catch(() => undefined); return hit.body; }

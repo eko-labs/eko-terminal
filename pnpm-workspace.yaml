@@ -10,3 +10,5 @@ overrides:
   fflate@>=0.7.0 <0.7.5: 0.7.5
   # GHSA-68fv-2mgg-jv7q (event-loop denial of service), reached through @tailwindcss/vite and vite.
   source-map-js@<1.2.2: 1.2.2
+  # GHSA-37g9-w4hg-h9qr (unbounded automatic pong memory exhaustion DoS), reached via @fastify/websocket and viem.
+  ws@>=8.0.0 <8.23.0: 8.23.0

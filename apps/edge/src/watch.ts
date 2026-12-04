@@ -130,8 +130,18 @@ export class WatchStream {
     while (!events.length && wait > 0 && !opts.signal?.aborted && this.now() < deadline) {
       this.start();
       await new Promise<void>(done => {
-        const t = setTimeout(finish, Math.max(0, deadline - this.now()));
-        function finish() { clearTimeout(t); done(); }
+        let settled = false;
+        let t: ReturnType<typeof setTimeout> | undefined;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (t !== undefined) clearTimeout(t);
+          this.waiters.delete(finish);
+          opts.signal?.removeEventListener('abort', finish);
+          if (!this.waiters.size && this.timer) { clearInterval(this.timer); this.timer = null; }
+          done();
+        };
+        t = setTimeout(finish, Math.max(0, deadline - this.now()));
         this.waiters.add(finish);
         opts.signal?.addEventListener('abort', finish, { once: true });
       });
