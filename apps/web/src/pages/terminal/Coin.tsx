@@ -3,6 +3,8 @@ import { knownCoinIdentity } from '../../lib/coinIdentity';
 import { BlueChipBadge, BlueChipDetails } from '../../components/BlueChip';
 import { useOnboarding } from '../../store/onboarding';
 import { WatchButton } from '../../components/WatchButton';
+import { ProofCardButton } from '../../components/ProofCardButton';
+import { exitMeasured, sellCheckNotAvailable, sellCheckOf } from '../../lib/sellCheck';
 import { AnalysisPolicyNotice, AnalysisPolicyScope } from '../../components/PolicyLinks';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { z } from 'zod';
@@ -94,6 +96,13 @@ function CoinPage({address}:{address:string}){
  const elsewhere=[coinElsewhere(address,identity?.stage),coinExplorer(address)].filter((l,i,all):l is NonNullable<typeof l>=>!!l&&all.findIndex(o=>o?.label===l.label)===i);
  const changeText=(v:number)=>row?.unavailable?.includes('change') ? NOT_CHECKED : pct(v);
  const labelsOff=data.labelsUnavailable || card?.meta?.flow?.unavailable;
+ const proofBlock=card?.meta?.tradeability?.asOfBlock??verdict?.lastChecked?.block??verdict?.asOfBlock??card?.freshness.block??row?.lastChecked?.block;
+ const proofReason=verdict?.reasons[0]??(top?playbookName(top.id,top.level):undefined)??(row?.topPlaybook?playbookName(row.topPlaybook,row.verdict):undefined);
+ const proofSellRefused=card?(card.tradeability.honeypot||sellCheckOf(card)==='refused'):row?.sellCheck?.status==='refused';
+ const proofExitCost1kPct=card?(!sellCheckNotAvailable(card)&&exitMeasured(card,'usd1k')?card.tradeability.exitCostPct.usd1k:undefined):(row&&!row.unavailable?.includes('exitCost')?row.exitCost1kPct:undefined);
+ const rawDumpUsd100=(row?.extras?.dump_test as {usd100?:unknown}|undefined)?.usd100;
+ const proofDumpUsd100=typeof rawDumpUsd100==='number'&&Number.isFinite(rawDumpUsd100)&&rawDumpUsd100>=0&&rawDumpUsd100<=100?rawDumpUsd100:undefined;
+ const proofTop10Pct=card&&!card.meta?.supply?.unavailable&&!card.meta?.supply?.missing?.includes('top10Pct')?card.supply.top10Pct:undefined;
  const nowSec=Math.floor(Date.now()/1000);
  return <CoinSlotScope coin={address}><CoinDetailScope value={detail}><AnalysisPolicyScope><div onClickCapture={e=>{const target=(e.target as HTMLElement).closest('summary')?.parentElement;if(target?.classList.contains('ev'))useOnboarding.getState().markStep('open_evidence');}} className="shell-page coin-page" style={{'--trade-sheet-clearance':`${sheetHeight}px`} as CSSProperties}>{data.error&&<div role="status" className="coin-error">{data.error} <button className="btn" onClick={data.retry}>Retry</button></div>}
  <section className="coin-deck" aria-label="Coin flight deck">
@@ -115,7 +124,7 @@ function CoinPage({address}:{address:string}){
     {row&&<div className="coin-stat" title="Fully diluted value: price × total supply, the same figure as Radar"><dt>FDV</dt><dd className="num">{row.marketCapUsd===undefined||row.unavailable?.includes('marketCap') ? NOT_CHECKED : usd(row.marketCapUsd)}</dd></div>}
     {row&&!row.unavailable?.includes('liquidity')&&<div className="coin-stat"><dt>{identity&&identity.launchpad!=='pons'?'In pool':identity?.stage==='curve'?'In curve':'Liquidity'}</dt><dd className="num">{usd(row.liquidityUsd)}</dd></div>}
    </dl>
-   <div className="coin-actions"><WatchButton kind="coin" target={address}/>{config?.flags.deep_research&&<button className="btn" onClick={()=>void api('/research',{body:{target:address}}).then(()=>toast({kind:'info',title:'Deep Research started'})).catch(()=>toast({kind:'error',title:'Could not start Deep Research.'}))}><IconLab/>Deep Research</button>}<button className="btn" onClick={()=>void navigator.clipboard?.writeText(location.href).then(()=>toast({kind:'ok',title:'Share link copied'})).catch(()=>toast({kind:'error',title:'Could not copy the share link.'}))}><IconOut/>Share</button></div>
+   <div className="coin-actions"><WatchButton kind="coin" target={address}/>{config?.flags.deep_research&&<button className="btn" onClick={()=>void api('/research',{body:{target:address}}).then(()=>toast({kind:'info',title:'Deep Research started'})).catch(()=>toast({kind:'error',title:'Could not start Deep Research.'}))}><IconLab/>Deep Research</button>}<ProofCardButton address={address} symbol={identity?.symbol.text} name={identity?.name.text} verdict={verdict?.level??row?.verdict??'pending'} reason={proofReason} block={proofBlock} exitCost1kPct={proofExitCost1kPct} sellRefused={proofSellRefused} insidersDumpUsd100={proofDumpUsd100} liquidityUsd={row&&!row.unavailable?.includes('liquidity')?row.liquidityUsd:undefined} top10Pct={proofTop10Pct} score={score?.value} smartBuyers={row?.smartBuyers}/><button className="btn" onClick={()=>void navigator.clipboard?.writeText(location.href).then(()=>toast({kind:'ok',title:'Share link copied'})).catch(()=>toast({kind:'error',title:'Could not copy the share link.'}))}><IconOut/>Share</button></div>
    </div>
   </div>
   <div className="coin-meta-bar">

@@ -169,7 +169,7 @@ export default function Radar() {
     <div className="sec-head"><h2>All coins</h2><span className="sub num">{list.length} of {rows.length}</span><div className="end"><span className="toolbar-live" role="status"><span className={`sb-dot${stale ? ' stale' : ''}`} />{isDelayed ? `Delayed ~${delayed || 60} s` : stale ? 'Stale' : 'Live'} · updated {seen}s ago</span><Seg options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} value={density} onChange={(value) => setUi({ density: value === 'compact' ? 'compact' : 'comfortable' })} label="Row density" /></div></div>
     <div className="toolbar">
       {blueChipEnabled && <label><input type="checkbox" checked={blueChipOnly} onChange={e=>{setCursor(null);setBlueChipOnly(e.target.checked);}} /> Blue chip</label>}
-      <Seg options={['All', 'Hot', NO_FLAGS, 'Monitor', 'Danger']} value={show} onChange={setShow} label="Show" />
+      <Seg options={['All', 'Hot', NO_FLAGS, 'Monitor', 'Danger', 'Smart buyers']} value={show} onChange={setShow} label="Show" />
       <i className="toolbar-div" aria-hidden="true" />
       <Seg options={['All', 'Curve', 'Migrated', 'Uniswap']} value={stage} onChange={setStage} label="Stage" />
       <i className="toolbar-div" aria-hidden="true" />

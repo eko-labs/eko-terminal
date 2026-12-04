@@ -54,6 +54,8 @@ export const CoinSummarySchema = z.object({
   // TODO(spec): additive (2026-11-26). The EKO score (EkoScoreSchema, score.ts ekoScore): its band always matches
   // `verdict`. Absent while the verdict is pending. Replaces the beta `signal` on screen; `signal` stays for readers.
   ekoScore: EkoScoreSchema.optional(),
+  // TODO(spec): additive. Repeat early-buyer count (wallets with 2+ qualifying early entries that bought this coin); omitted when 0.
+  smartBuyers: z.number().int().nonnegative().optional(),
 });
 export type CoinSummary = z.infer<typeof CoinSummarySchema>;
 export const RadarRowSchema = CoinSummarySchema.extend({

@@ -142,3 +142,39 @@ export function smartBuyersInCoin(
   out.sort((a, b) => b.graduatedHits - a.graduatedHits || b.netNativeSpent - a.netNativeSpent || a.wallet.localeCompare(b.wallet));
   return out.slice(0, MAX_SMART_BUYERS);
 }
+
+/**
+ * Build the repeat early-buyer index once across `coins` and count how many indexed repeat early buyers bought each
+ * coin. Returns a map keyed by lowercase token address, omitting coins with zero smart buyers.
+ */
+export function countSmartBuyersByCoin(
+  coins: Iterable<CoinState>,
+  excludedOf: (c: CoinState) => ReadonlySet<string>,
+): Map<string, number> {
+  const list = Array.isArray(coins) ? coins : [...coins];
+  const index = indexRepeatEarlyBuyers(list, excludedOf);
+  const counts = new Map<string, number>();
+  if (!index.size) return counts;
+
+  for (const coin of list) {
+    if (!coin.trades.length) continue;
+    const buyTxs = new Set<string>();
+    for (const t of coin.trades) if (t.side === 'buy') buyTxs.add(t.tx.toLowerCase());
+    if (!buyTxs.size) continue;
+
+    const extra = [...excludedOf(coin), coin.creator];
+    const skip = notTraders(coin, extra);
+    const wallets = tradeWallets(coin, buyTxs, extra);
+    const seen = new Set<string>();
+
+    for (const tx of buyTxs) {
+      const buyer = wallets.get(tx)?.buy;
+      if (!buyer) continue;
+      const w = buyer.toLowerCase();
+      if (skip.has(w) || seen.has(w) || !index.has(w)) continue;
+      seen.add(w);
+    }
+    if (seen.size > 0) counts.set(coin.token.toLowerCase(), seen.size);
+  }
+  return counts;
+}

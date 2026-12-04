@@ -302,3 +302,4 @@
 /* Five figures need about 380px; narrower rows (phones) show the first three, as the narrowest rows already did. */
 @container(max-width:380px){.pairs-page .pr-metrics{grid-template-columns:1fr 1fr 1fr}.pairs-page .pr-metrics .pr-m:nth-child(n+4){display:none}}
 .pr-m>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pairs-page .pr-id .sb-chip{height:16px;padding:0 4px;font-size:10px}

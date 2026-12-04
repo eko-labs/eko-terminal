@@ -407,3 +407,5 @@
 .coin-avatar:has(img)::after{content:'';position:absolute;inset:1px;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(214,236,250,.18) 0%,transparent 42%,rgba(2,6,10,.3) 100%);box-shadow:inset 0 0 0 1px rgba(2,6,10,.45)}
 :is(tr:hover,.htile:hover,.prow:hover) .coin-avatar img{filter:saturate(1) contrast(1.02) brightness(1)}
 .pairs-page .pr-id{align-items:center}
+/* Repeat early-buyer count pill on Radar rows and New Pairs cards. */
+.sb-chip{display:inline-flex;align-items:center;gap:2px;flex:none;height:17px;padding:0 5px;border:1px solid #8fcaf040;border-radius:var(--r1);background:#8fcaf014;color:var(--lit);font:500 10.5px/1 var(--mono);letter-spacing:0;white-space:nowrap;vertical-align:middle}

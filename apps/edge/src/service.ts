@@ -12,6 +12,7 @@ import type { ViewContext } from './views.js';
 import { rankCoins } from './rank.js';
 import { activityKey, usdBucket } from './memo.js';
 import type { DayTally, SavedProbe } from './probe-snapshot.js';
+import { countSmartBuyersByCoin } from './smart-wallets.js';
 
 export interface EdgeOptions {
   /** Re-check a coin no more often than this (default 10 minutes; the first check runs as soon as it launches). */
@@ -86,8 +87,22 @@ export class Edge {
     this.opts = { recheckSec: options.recheckSec ?? 600, concurrency: options.concurrency ?? 2, now: options.now ?? (() => Date.now()), log: options.log, memory: options.memory, imageOf: options.imageOf };
   }
 
+  private smartCountsCache: { atMs: number; counts: Map<string, number> } | null = null;
+  private smartBuyerCount(token: string): number | undefined {
+    const nowMs = this.opts.now();
+    if (!this.smartCountsCache || nowMs < this.smartCountsCache.atMs || nowMs - this.smartCountsCache.atMs >= 60_000) {
+      const counts = countSmartBuyersByCoin(
+        this.tracker.coins.values(),
+        c => new Set(this.chain.excluded(c).map(a => a.toLowerCase())),
+      );
+      this.smartCountsCache = { atMs: nowMs, counts };
+    }
+    return this.smartCountsCache.counts.get(token.toLowerCase());
+  }
+
   ctx(): ViewContext { return { nowSec: Math.floor(this.opts.now() / 1000), head: Number(this.tracker.head), hypeUsd: this.hype.latest, openMcapHype: this.tracker.openMcapHype,
-    native: this.chain.profile.native, nearGradBps: this.chain.profile.nearGradBps, imageOf: this.opts.imageOf }; }
+    native: this.chain.profile.native, nearGradBps: this.chain.profile.nearGradBps, imageOf: this.opts.imageOf,
+    smartBuyersOf: (token: string) => this.smartBuyerCount(token) }; }
   /** Reuse the verdict while its probe, activity, native/USD price bucket and time bucket hold. */
   assessment(token: string): Assessment | undefined {
     const k = token.toLowerCase(), probed = this.probes.get(k), coin = this.tracker.coins.get(k);

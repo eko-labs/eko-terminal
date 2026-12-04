@@ -12,7 +12,7 @@
 .sv-tr .num,.sv-tr b.num{font-variant-numeric:tabular-nums}
 
 /* Header: the coin on top (ticker, name and tags, Watch), then one bar of its numbers under a rule. */
-.sv-tr-head{display:flex;flex-direction:column;gap:16px;min-height:158px;contain:layout style;margin:0 0 var(--sv-gap)}
+.sv-tr-head{display:flex;flex-direction:column;gap:16px;min-height:172px;contain:layout style;margin:0 0 var(--sv-gap)}
 .sv-tr-top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;min-width:0}
 .sv-tr-id{display:flex;flex-direction:column;gap:8px;min-width:0}
 .sv-tr-sym{margin:0;font:400 40px/1 var(--display);letter-spacing:-.04em;color:var(--ink);white-space:nowrap}
@@ -22,8 +22,8 @@
 .sv-tr-ca:hover{border-color:var(--btn-edge-hi);color:var(--ink)}
 .sv-tr-link{display:inline-flex;align-items:center;gap:3px;margin-left:4px;font:400 13px/1 var(--sans);color:var(--ink2);text-decoration:none}
 .sv-tr-link:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
-.sv-tr-actions{flex:none}
-.sv-tr-actions .btn{height:32px;padding:0 14px;font-size:13px}
+.sv-tr-actions{display:flex;flex:none;align-items:center;gap:8px}
+.sv-tr-actions .btn{height:32px;padding:0 14px;font-size:13px;white-space:nowrap}
 .sv-tr-bar{display:flex;align-items:flex-end;gap:16px 32px;padding:16px 0 0;border-top:1px solid var(--rule2);min-width:0}
 .sv-tr-mc{display:flex;flex:none;flex-direction:column;gap:6px}
 .sv-tr-mc b{font:400 36px/1 var(--display);letter-spacing:-.035em;color:var(--ink);white-space:nowrap}
@@ -197,11 +197,13 @@ td.sv-side{font-family:var(--mono)}
 @media(max-width:700px){
   .sv-tr{--sv-gap:16px;--sv-pad:16px}
   .sv-tr.coin-page{padding:16px 16px 40px}
-  .sv-tr-head{min-height:238px}
+  .sv-tr-head{min-height:316px}
   .sv-tr-sym{font-size:32px}
-  .sv-tr-top{align-items:flex-start}
+  .sv-tr-top{align-items:flex-start;flex-wrap:wrap}
+  .sv-tr-actions{gap:6px}
+  .sv-tr-actions .btn{height:30px;padding:0 10px;font-size:12px}
   .sv-tr-name{max-width:16ch}
-  .sv-tr-bar{gap:12px 16px}
+  .sv-tr-bar{gap:12px 16px;min-height:176px}
   .sv-tr-mc b{font-size:30px}
   .sv-tr-chips{order:4;flex-basis:100%;margin-left:0}
   .sv-tr-chips li{flex:1;min-width:0;height:46px}

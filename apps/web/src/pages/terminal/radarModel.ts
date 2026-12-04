@@ -95,7 +95,7 @@ export const refused = (c: Pick<RadarRow, 'verdict' | 'sellCheck' | 'hardDanger'
   c.sellCheck?.status === 'refused' || (c.verdict === 'danger' && (mode !== 'degen' || c.hardDanger === true));
 export const filterRows = (rows: readonly RadarRow[], show: string, stage: string, hideRefused = false, mode: RiskMode = 'balanced') => rows.filter((c) =>
   !(hideRefused && refused(c, mode)) &&
-  (show === 'All' || (show === 'Hot' ? displayHeat(c) === 'hot' : show === NO_FLAGS ? c.verdict === 'clear' && !isLifeless(noMatchLabel(c)) : c.verdict === show.toLowerCase())) &&
+  (show === 'All' || (show === 'Hot' ? displayHeat(c) === 'hot' : show === 'Smart buyers' ? (c.smartBuyers ?? 0) > 0 : show === NO_FLAGS ? c.verdict === 'clear' && !isLifeless(noMatchLabel(c)) : c.verdict === show.toLowerCase())) &&
   // Curve and Migrated are a Pons coin's two stages; a coin that launched in a Uniswap pool has neither.
   (stage === 'All' || (stage === 'Uniswap' ? c.launchpad !== 'pons' : c.launchpad === 'pons' && c.stage === (stage === 'Curve' ? 'curve' : 'graduated'))));
 export function applyRadarEvents(rows: readonly RadarRow[], events: readonly ChannelEvent<'radar'>[]): RadarRow[] {

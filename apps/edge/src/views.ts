@@ -17,6 +17,8 @@ import type { ChainProfile } from './chains/types.js';
 /** hypeUsd is the chain's native coin in USD (HYPE on Elysium, ETH on Robinhood Chain), and every *Hype amount is in it. */
 export interface ViewContext { nowSec: number; head: number; hypeUsd: number | null;
   imageOf?: (address: string) => string | undefined;
+  /** Repeat early-buyer count for a coin (omitted when 0 or unavailable). */
+  smartBuyersOf?: (token: string) => number | undefined;
   /** Base of the graduation line for launchpads without one (Tracker.openMcapHype). */
   openMcapHype?: number;
   /** The native coin's symbol (default HYPE). */
@@ -102,7 +104,8 @@ function scoreOf(c: CoinState, a: Assessment | undefined, ctx: ViewContext, s: C
 
 export function coinSummary(c: CoinState, a: Assessment | undefined, ctx: ViewContext): CoinSummary {
   const summary = baseSummary(c, a, ctx), score = scoreOf(c, a, ctx, summary);
-  return score ? { ...summary, ekoScore: score } : summary;
+  const smartBuyers = ctx.smartBuyersOf?.(c.token);
+  return { ...summary, ...(score ? { ekoScore: score } : {}), ...(smartBuyers ? { smartBuyers } : {}) };
 }
 
 function baseSummary(c: CoinState, a: Assessment | undefined, ctx: ViewContext): CoinSummary {

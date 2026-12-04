@@ -5,8 +5,9 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
 import { isAddress, type Address } from 'viem';
-import type { ErrorCode, PairRow, RadarRow, ScanResult } from '@eko/shared';
-import { barsFromTrades, MAX_BARS, TIMEFRAMES, type Timeframe } from './market.js';
+import type { ErrorCode, Flow, PairRow, RadarRow, ScanResult } from '@eko/shared';
+import { barsFromTrades, MAX_BARS, TIMEFRAMES, type Bar, type Timeframe } from './market.js';
+import { activityKey, usdBucket } from './memo.js';
 import type { Edge } from './service.js';
 import type { CoinState, Rpc } from './tracker.js';
 import { coinCard, coinSummary, feedItem, flowView, pairColumn, pairRow, pendingVerdict, progressBps, publicConfig, radarRow, unitScale } from './views.js';
@@ -313,21 +314,59 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   app.get<{ Params: { address: string } }>('/v2/coins/:address', async () => ({ version: 2, card: null }));
   app.get<{ Params: { address: string } }>('/v2/coins/:address/verdict', async () => ({ version: 2, verdict: null }));
 
+  const COIN_CACHE_MAX = 12;
+  type CandlesBody = { tf: Timeframe; bars: Bar[]; asOfBlock: number; firstTradeTs: number | null; lastTradeTs: number | null; unavailable?: string[] };
+  const candlesCache = new WeakMap<CoinState, Map<string, CandlesBody>>();
+  const flowCache = new WeakMap<CoinState, Map<string, Flow>>();
+  const coinCacheGet = <V>(store: WeakMap<CoinState, Map<string, V>>, coin: CoinState, key: string): V | undefined => {
+    const m = store.get(coin);
+    if (!m) return undefined;
+    const hit = m.get(key);
+    if (hit === undefined) return undefined;
+    m.delete(key);
+    m.set(key, hit);
+    return hit;
+  };
+  const coinCacheSet = <V>(store: WeakMap<CoinState, Map<string, V>>, coin: CoinState, key: string, value: V): void => {
+    let m = store.get(coin);
+    if (!m) { m = new Map(); store.set(coin, m); }
+    if (m.has(key)) m.delete(key);
+    m.set(key, value);
+    while (m.size > COIN_CACHE_MAX) {
+      const oldest = m.keys().next().value;
+      if (oldest !== undefined) m.delete(oldest);
+      else break;
+    }
+  };
+
   app.get<{ Params: { address: string }; Querystring: { tf?: string; from?: string; to?: string } }>('/v1/coins/:address/candles', async (req, reply) => {
     const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
     const tf = (req.query.tf && req.query.tf in TIMEFRAMES ? req.query.tf : '1m') as Timeframe;
     const ctx = edge.ctx(), from = Number(req.query.from ?? 0), to = Number(req.query.to ?? ctx.nowSec);
+    const lastTradeTs = coin.trades.at(-1)?.ts ?? null;
+    const toBucket = Number.isFinite(to) && to >= (lastTradeTs ?? 0) ? Math.floor(to / 5) : to;
+    const cacheKey = `${tf}:${from}:${toBucket}:${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}`;
+    const hit = coinCacheGet(candlesCache, coin, cacheKey);
+    if (hit) return hit.asOfBlock === ctx.head ? hit : { ...hit, asOfBlock: ctx.head };
     const hypeUsd = ctx.hypeUsd;
-    return { tf, bars: hypeUsd ? barsFromTrades(coin.trades, tf, hypeUsd, from, to, unitScale(coin)).slice(-MAX_BARS) : [], asOfBlock: ctx.head,
-      firstTradeTs: coin.trades[0]?.ts ?? null, lastTradeTs: coin.trades.at(-1)?.ts ?? null, ...(hypeUsd ? {} : { unavailable: ['price'] }) };
+    const body: CandlesBody = { tf, bars: hypeUsd ? barsFromTrades(coin.trades, tf, hypeUsd, from, to, unitScale(coin)).slice(-MAX_BARS) : [], asOfBlock: ctx.head,
+      firstTradeTs: coin.trades[0]?.ts ?? null, lastTradeTs, ...(hypeUsd ? {} : { unavailable: ['price'] }) };
+    coinCacheSet(candlesCache, coin, cacheKey, body);
+    return body;
   });
   // Wallet labels (agent / crew / human) are not computed by the edge yet: no markers rather than unlabelled ones.
   app.get('/v1/coins/:address/markers', async () => ({ markers: [], unavailable: ['labels'] }));
   app.get<{ Params: { address: string }; Querystring: { window?: string } }>('/v1/coins/:address/flow', async (req, reply) => {
     const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
     const window = (['5m', '1h', '24h'].includes(req.query.window ?? '') ? req.query.window : '1h') as '5m' | '1h' | '24h';
+    const ctx = edge.ctx();
+    const cacheKey = `${window}:${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}:${Math.floor(ctx.nowSec / 5)}`;
+    const hit = coinCacheGet(flowCache, coin, cacheKey);
+    if (hit) return hit.meta?.asOfBlock === ctx.head ? hit : { ...hit, ...(hit.meta ? { meta: { ...hit.meta, asOfBlock: ctx.head } } : {}) };
     // Measured buy / sell activity, largest wallets and latest trades; the label split stays named missing (views.ts).
-    return flowView(coin, edge.ctx(), window, edge.chain.excluded(coin));
+    const body = flowView(coin, ctx, window, edge.chain.excluded(coin));
+    coinCacheSet(flowCache, coin, cacheKey, body);
+    return body;
   });
   app.get<{ Params: { address: string }; Querystring: { wallet?: string } }>('/v1/coins/:address/position', async (req, reply) => {
     const rawWallet = typeof req.query.wallet === 'string' ? req.query.wallet.trim() : '';

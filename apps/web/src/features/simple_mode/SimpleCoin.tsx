@@ -8,6 +8,7 @@ import { IconAlert, IconCheck, IconCopy, IconInfo, IconOct, IconOut } from '../.
 import { TradePanel } from '../../components/trade/TradePanel';
 import { antiSnipeDeadline } from '../../components/trade/tradePanelModel';
 import { LedMatrix, LedWait, Seg, Shimmer, TabPanel, Tabs, UntrustedText, inertText, useTurnedTo } from '../../components/ui';
+import { ProofCardButton } from '../../components/ProofCardButton';
 import { WatchButton } from '../../components/WatchButton';
 import { launchpadLabel } from '../../copy/chain';
 import { featureLink, type CoinDetailTab } from '../../features';
@@ -20,6 +21,7 @@ import { knownCoinIdentity } from '../../lib/coinIdentity';
 import { formatCoinPrice } from '../../lib/format';
 import { Link } from '../../lib/Link';
 import { navigate } from '../../lib/router';
+import { exitMeasured, sellCheckNotAvailable, sellCheckOf } from '../../lib/sellCheck';
 import { CoinVerdict } from '../../pages/terminal/CoinCard';
 import { Roll } from '../../pages/terminal/radarMotion';
 import { coinVerdictActivity } from '../../pages/terminal/radarModel';
@@ -114,16 +116,32 @@ function SimpleCoinPage({ address }: { address: string }) {
               {devLink && <Link className="sv-tr-link" to={devLink}>Dev</Link>}
             </div>
           </div>
-          <div className="sv-tr-actions"><WatchButton kind="coin" target={address} /></div>
+          <div className="sv-tr-actions">
+            <ProofCardButton
+              address={address}
+              symbol={identity?.symbol.text}
+              name={identity?.name.text}
+              verdict={verdict?.level ?? row?.verdict ?? 'pending'}
+              reason={verdict?.reasons[0] ?? keystones[0]?.text}
+              block={card?.meta?.tradeability?.asOfBlock ?? verdict?.lastChecked?.block ?? verdict?.asOfBlock ?? card?.freshness.block ?? row?.lastChecked?.block}
+              exitCost1kPct={card ? (!sellCheckNotAvailable(card) && exitMeasured(card, 'usd1k') ? card.tradeability.exitCostPct.usd1k : undefined) : (row && !row.unavailable?.includes('exitCost') ? row.exitCost1kPct : undefined)}
+              sellRefused={card ? (card.tradeability.honeypot || sellCheckOf(card) === 'refused') : row?.sellCheck?.status === 'refused'}
+              liquidityUsd={row && !row.unavailable?.includes('liquidity') ? row.liquidityUsd : undefined}
+              top10Pct={card && !card.meta?.supply?.unavailable && !card.meta?.supply?.missing?.includes('top10Pct') ? card.supply.top10Pct : undefined}
+              score={score?.value}
+              smartBuyers={row?.smartBuyers}
+            />
+            <WatchButton kind="coin" target={address} />
+          </div>
         </div>
         <div className="sv-tr-bar">
           <div className="sv-tr-mc"><span className="sv-tr-label">Market cap</span><b>{head.marketCap ?? '—'}</b></div>
           <dl className="sv-tr-stats">
             {head.stats.map(s => <div key={s.id} className={`sv-tr-stat${s.tone ? ` tone-${s.tone}` : ''}`}><dt>{s.label}</dt><dd className="num">{s.id === 'price' ? <Roll value={s.value} /> : s.value}</dd></div>)}
           </dl>
-          {chips.length > 0 && <ul className="sv-tr-chips" aria-label="Price change">
+          {chips.length > 0 ? <ul className="sv-tr-chips" aria-label="Price change">
             {chips.map(c => <li key={c.label} className={c.pct >= 0.05 ? 'up' : c.pct <= -0.05 ? 'down' : ''}><span>{c.label}</span><b className="num">{signedPct(c.pct)}</b></li>)}
-          </ul>}
+          </ul> : waiting ? <ul className="sv-tr-chips" aria-hidden="true"><li><span>1h</span><b className="num">—</b></li><li><span>24h</span><b className="num">—</b></li></ul> : null}
         </div>
       </header>
 
@@ -137,7 +155,7 @@ function SimpleCoinPage({ address }: { address: string }) {
         </div>
         {/* The EKO score (the card's, else the radar row's); the old Signal score never shows in Simple. */}
         {score && <StripScore score={score} />}
-        {(facts.length > 0 || factSlots) && <div className="sv-strip-col sv-strip-factcol"><span className="sv-tr-label">Key facts</span><ul className="sv-strip-facts"><FactSlots />{facts.map(f => <StripFact key={f.id} fact={f} />)}</ul></div>}
+        {(facts.length > 0 || factSlots) && <div className="sv-strip-col sv-strip-factcol"><span className="sv-tr-label">Key facts</span><ul className="sv-strip-facts">{facts.map(f => <StripFact key={f.id} fact={f} />)}<FactSlots /></ul></div>}
       </section>
 
       <div className="sv-tr-grid">
