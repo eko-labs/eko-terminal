@@ -105,43 +105,47 @@ function SimpleCoinPage({ address }: { address: string }) {
 
       <header className="sv-tr-head">
         <div className="sv-tr-top">
-          <div className="sv-tr-id">
+          <div className="sv-tr-symrow">
             <h1 className="sv-tr-sym">{identity ? <Ticker symbol={identity.symbol} address={address} /> : short(address)}</h1>
-            <div className="sv-tr-idline">
-              {identity && <span className="sv-tr-name"><UntrustedText value={identity.name} /></span>}
-              {ageSec !== undefined && <span className="sv-tr-tag num" title="Age">{ageShort(ageSec)}</span>}
-              {identity && <span className="sv-tr-tag">{launchpadLabel(identity.launchpad, identity.stage === 'graduated')}</span>}
-              <button type="button" className="sv-tr-tag sv-tr-ca num" onClick={copy} title={`Copy ${address}`} aria-label={`Copy contract address ${address}`}>{short(address)}<IconCopy size={12} /></button>
-              {elsewhere && <a className="sv-tr-link" href={elsewhere.href} target="_blank" rel="noopener noreferrer">{elsewhere.label}<IconOut size={11} /></a>}
-              {devLink && <Link className="sv-tr-link" to={devLink}>Dev</Link>}
+            <div className="sv-tr-actions">
+              <ProofCardButton
+                address={address}
+                symbol={identity?.symbol.text}
+                name={identity?.name.text}
+                verdict={verdict?.level ?? row?.verdict ?? 'pending'}
+                reason={verdict?.reasons[0] ?? keystones[0]?.text}
+                block={card?.meta?.tradeability?.asOfBlock ?? verdict?.lastChecked?.block ?? verdict?.asOfBlock ?? card?.freshness.block ?? row?.lastChecked?.block}
+                exitCost1kPct={card ? (!sellCheckNotAvailable(card) && exitMeasured(card, 'usd1k') ? card.tradeability.exitCostPct.usd1k : undefined) : (row && !row.unavailable?.includes('exitCost') ? row.exitCost1kPct : undefined)}
+                sellRefused={card ? (card.tradeability.honeypot || sellCheckOf(card) === 'refused') : row?.sellCheck?.status === 'refused'}
+                liquidityUsd={row && !row.unavailable?.includes('liquidity') ? row.liquidityUsd : undefined}
+                top10Pct={card && !card.meta?.supply?.unavailable && !card.meta?.supply?.missing?.includes('top10Pct') ? card.supply.top10Pct : undefined}
+                score={score?.value}
+                smartBuyers={row?.smartBuyers}
+              />
+              <WatchButton kind="coin" target={address} />
             </div>
           </div>
-          <div className="sv-tr-actions">
-            <ProofCardButton
-              address={address}
-              symbol={identity?.symbol.text}
-              name={identity?.name.text}
-              verdict={verdict?.level ?? row?.verdict ?? 'pending'}
-              reason={verdict?.reasons[0] ?? keystones[0]?.text}
-              block={card?.meta?.tradeability?.asOfBlock ?? verdict?.lastChecked?.block ?? verdict?.asOfBlock ?? card?.freshness.block ?? row?.lastChecked?.block}
-              exitCost1kPct={card ? (!sellCheckNotAvailable(card) && exitMeasured(card, 'usd1k') ? card.tradeability.exitCostPct.usd1k : undefined) : (row && !row.unavailable?.includes('exitCost') ? row.exitCost1kPct : undefined)}
-              sellRefused={card ? (card.tradeability.honeypot || sellCheckOf(card) === 'refused') : row?.sellCheck?.status === 'refused'}
-              liquidityUsd={row && !row.unavailable?.includes('liquidity') ? row.liquidityUsd : undefined}
-              top10Pct={card && !card.meta?.supply?.unavailable && !card.meta?.supply?.missing?.includes('top10Pct') ? card.supply.top10Pct : undefined}
-              score={score?.value}
-              smartBuyers={row?.smartBuyers}
-            />
-            <WatchButton kind="coin" target={address} />
+          <div className="sv-tr-idline">
+            {identity && <span className="sv-tr-name"><UntrustedText value={identity.name} /></span>}
+            {ageSec !== undefined && <span className="sv-tr-tag num" title="Age">{ageShort(ageSec)}</span>}
+            {identity && <span className="sv-tr-tag">{launchpadLabel(identity.launchpad, identity.stage === 'graduated')}</span>}
+            <button type="button" className="sv-tr-tag sv-tr-ca num" onClick={copy} title={`Copy ${address}`} aria-label={`Copy contract address ${address}`}>{short(address)}<IconCopy size={12} /></button>
+            {elsewhere && <a className="sv-tr-link" href={elsewhere.href} target="_blank" rel="noopener noreferrer">{elsewhere.label}<IconOut size={11} /></a>}
+            {devLink && <Link className="sv-tr-link" to={devLink}>Dev</Link>}
           </div>
         </div>
         <div className="sv-tr-bar">
           <div className="sv-tr-mc"><span className="sv-tr-label">Market cap</span><b>{head.marketCap ?? '—'}</b></div>
           <dl className="sv-tr-stats">
-            {head.stats.map(s => <div key={s.id} className={`sv-tr-stat${s.tone ? ` tone-${s.tone}` : ''}`}><dt>{s.label}</dt><dd className="num">{s.id === 'price' ? <Roll value={s.value} /> : s.value}</dd></div>)}
+            {head.stats.length > 0
+              ? head.stats.map(s => <div key={s.id} className={`sv-tr-stat${s.tone ? ` tone-${s.tone}` : ''}`}><dt>{s.label}</dt><dd className="num">{s.id === 'price' ? <Roll value={s.value} /> : s.value}</dd></div>)
+              : waiting
+                ? ['Price', 'Liq', '24h vol', 'Supply'].map(label => <div key={label} className="sv-tr-stat" aria-hidden="true"><dt>{label}</dt><dd className="num">—</dd></div>)
+                : null}
           </dl>
           {chips.length > 0 ? <ul className="sv-tr-chips" aria-label="Price change">
             {chips.map(c => <li key={c.label} className={c.pct >= 0.05 ? 'up' : c.pct <= -0.05 ? 'down' : ''}><span>{c.label}</span><b className="num">{signedPct(c.pct)}</b></li>)}
-          </ul> : waiting ? <ul className="sv-tr-chips" aria-hidden="true"><li><span>1h</span><b className="num">—</b></li><li><span>24h</span><b className="num">—</b></li></ul> : null}
+          </ul> : waiting ? <ul className="sv-tr-chips" aria-hidden="true"><li><span>5m</span><b className="num">—</b></li><li><span>1h</span><b className="num">—</b></li><li><span>24h</span><b className="num">—</b></li></ul> : null}
         </div>
       </header>
 
