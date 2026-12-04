@@ -211,7 +211,8 @@
 .radar .ghost-report{border:1px solid #f08c7e40;border-left:2px solid var(--danger);background:#f08c7e08}
 .radar .htile{border:1px solid var(--edge);background:var(--panel);box-shadow:none;padding:14px 16px 13px;gap:8px}
 .radar .htile.sel{border-color:var(--lit)}
-.radar .htile-sym{font-size:22px}
+.radar .htile-sym{display:inline-flex;align-items:baseline;gap:6px;min-width:0;font-size:22px}
+.radar .rt-ca{font:500 11px/1 var(--mono);letter-spacing:.02em;color:var(--muted);opacity:.82;white-space:nowrap}
 .radar .htile-foot>span{text-transform:uppercase;letter-spacing:.04em}
 .radar .htile-foot b{font-variant-numeric:tabular-nums;text-transform:none;letter-spacing:0}
 .radar .htile-foot small{font:400 10px/1.2 var(--mono);text-transform:none;letter-spacing:0}

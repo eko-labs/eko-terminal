@@ -33,6 +33,7 @@ function keepTrading(old: readonly RadarRow[], next: RadarRow[]): RadarRow[] {
   });
 }
 const changeOf = (r: RadarRow) => (r.unavailable?.includes('change') ? null : r.change1hPct);
+const shortCa = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 /** Busy right now: Full's Hot cards, in plain words. The last hour's busiest, else the day's when the hour is quiet. */
 function Busy({ rows, loading = false }: { rows: RadarRow[]; loading?: boolean }) {
@@ -46,7 +47,7 @@ function Busy({ rows, loading = false }: { rows: RadarRow[]; loading?: boolean }
     <div className="hot-grid">{coins.length ? coins.map(c => {
       const { volume, change } = hotMetrics(c, window);
       return <Link key={c.address} to={`/coin/${c.address}`} className={`htile ${markClass(marking(c))}`}>
-        <span className="htile-top"><span className="htile-sym"><Ticker symbol={c.symbol} address={c.address} /></span><AnswerChip answer={answerFor(c)} /></span>
+        <span className="htile-top"><span className="htile-sym"><Ticker symbol={c.symbol} address={c.address} />{c.symbol.text.trim() && <span className="sv-ca num" title={c.address}>{shortCa(c.address)}</span>}</span><AnswerChip answer={answerFor(c)} /></span>
         <span className="htile-spark">{c.spark8h && c.spark8h.length > 1 && <Spark series={c.spark8h} height={46} />}</span>
         <span className="htile-facts">
           <span>Traded<b className="num">{volume === undefined ? '—' : dollars(volume)}</b></span>
@@ -134,7 +135,7 @@ export default function SimpleCoins() {
               const change = changeOf(row);
               return <li key={row.address}>
                 <Link to={`/coin/${row.address}`} className={`sv-row sv-row-${answer.kind} h-${heatOf(row)} ${markClass(marking(row))}`}>
-                  <span className="sv-row-id"><span className="sv-row-top"><b><Ticker symbol={row.symbol} address={row.address} /></b><HeatTag heat={displayHeat(row)} />{trenchTags(row).map(t => <span key={t} className="tag sv-tag">{t}</span>)}</span><span className="sv-row-name"><UntrustedText value={row.name} /></span></span>
+                  <span className="sv-row-id"><span className="sv-row-top"><b><Ticker symbol={row.symbol} address={row.address} /></b><HeatTag heat={displayHeat(row)} />{trenchTags(row).map(t => <span key={t} className="tag sv-tag">{t}</span>)}</span><span className="sv-row-name"><UntrustedText value={row.name} /><span className="sv-ca num" title={row.address}>{shortCa(row.address)}</span></span></span>
                   <span className="sv-row-spark">{row.spark8h && row.spark8h.length > 1 && !row.unavailable?.includes('spark') && <Spark series={row.spark8h} height={30} />}</span>
                   <span className="sv-row-price num">{row.marketCapUsd !== undefined && !row.unavailable?.includes('marketCap')
                     ? <><Roll value={usd(row.marketCapUsd)} />{!row.priceUnavailable && <small>{formatCoinPrice(row.priceUsd)}</small>}</>

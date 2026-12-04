@@ -1,7 +1,7 @@
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseAbi, stringToHex, type Address, type Hex } from 'viem';
 import type { SellProbe, V4PoolKey } from '@eko/chain';
 import { assembleVerdict, evaluatePlaybooks, marketCapContext, partialHistoryReason, type CardSources, type HistoryView, type Simulation } from '@eko/playbooks';
-import { EKO_SCORE_SEVERE_DROP_PCT, type PlaybookMatch, type Verdict } from '@eko/shared';
+import { EKO_SCORE_SEVERE_DROP_PCT, EKO_SCORE_THIN_LIQ_USD, type PlaybookMatch, type Verdict } from '@eko/shared';
 import type { CoinState, Rpc } from './tracker.js';
 import type { ChainAdapter } from './chains/types.js';
 import { flowStats, type FlowStats, type FunderLookup } from './holders.js';
@@ -201,7 +201,11 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
   const sharpDrop = drop1h <= EKO_SCORE_SEVERE_DROP_PCT
     ? `Down ${Math.abs(Math.round(drop1h))}% over the last hour — contract checks do not prevent market sell-offs.`
     : null;
-  const reasons = [...(partial && level === 'clear' ? [partial] : []), ...assembled.reasons, ...(partial && level !== 'clear' ? [partial] : []), ...(quiet ? [quiet] : []), ...(sharpDrop ? [sharpDrop] : [])];
+  const poolUsd = market ? market.backingUsd : (p.poolReserve && hypeUsd ? p.poolReserve.native * hypeUsd : null);
+  const thinPool = poolUsd !== null && poolUsd >= 0 && poolUsd < EKO_SCORE_THIN_LIQ_USD
+    ? `Thin pool liquidity ($${Math.round(poolUsd)}) — small trades can move price sharply.`
+    : null;
+  const reasons = [...(partial && level === 'clear' ? [partial] : []), ...assembled.reasons, ...(partial && level !== 'clear' ? [partial] : []), ...(quiet ? [quiet] : []), ...(sharpDrop ? [sharpDrop] : []), ...(thinPool ? [thinPool] : [])];
   const verdict: Verdict = {
     ...assembled, receipt, reasons,
     // Without a probe the required honeypot check has not run: pending, never Clear (antiSnipe is its own reason).

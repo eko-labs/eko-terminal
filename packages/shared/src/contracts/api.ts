@@ -79,6 +79,13 @@ export const PublicConfigSchema = z.object({
   /** The project's token, once it is live (EKO_TOKEN_ADDRESS on the edge): shown with a copy button on the landing page
    *  and the terminal header. Absent until set. */
   token: z.object({ address: AddressSchema, symbol: z.string().min(1).max(16).optional() }).optional(),
+  /** Live stateless MCP server for external trading agents (verdicts, preflight guardrails, unsigned trade prep). */
+  mcp: z.object({
+    endpoint: z.string(),
+    transport: z.literal('streamable-http'),
+    packsEndpoint: z.string(),
+    tools: z.array(z.string()),
+  }).optional(),
 });
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;
 export const MeSchema = z.object({

@@ -93,7 +93,14 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   const ranked = () => rankCoins(edge.tracker.coins.values(), edge.ctx().nowSec);
 
   const tradingConfig = opts.trading ? { routers: opts.trading.routers, spenders: opts.trading.spenders, permit2: opts.trading.permit2, maxTradeUsd: opts.maxTradeUsd ?? 1000 } : undefined;
-  app.get('/v1/config', async () => publicConfig(tradingConfig, { accounts: !!opts.accounts, ...(opts.flags ? { flags: opts.flags } : {}), ...(opts.token ? { token: opts.token } : {}) }, chain));
+  let mcpToolNames: () => string[] = () => [];
+  const configView = () => publicConfig(tradingConfig, {
+    accounts: !!opts.accounts,
+    ...(opts.flags ? { flags: opts.flags } : {}),
+    ...(opts.token ? { token: opts.token } : {}),
+    mcp: { endpoint: '/mcp', transport: 'streamable-http', packsEndpoint: '/v1/packs', tools: mcpToolNames() },
+  }, chain);
+  app.get('/v1/config', async () => configView());
   const agents = opts.accounts ? new AgentStore(opts.accounts.db) : undefined;
   // Mission Control's live view of each agent's MCP calls, pushed to the owner's sockets (ws.ts wires the push).
   const activity = agents ? new AgentActivityLog(edge, accountPush(app)) : undefined;
@@ -182,6 +189,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   app.addHook('onClose', async () => watch.stop());
   const mcp = registerMcp(app, { edge, coinRows, watch, ...(activity ? { activity } : {}), ...(opts.store ? { store: opts.store } : {}), ...(agents ? { agents } : {}), ...(opts.trading ? { trading: opts.trading } : {}),
     extras: (c) => { const row = withExtras(c, {}) as { extras?: Record<string, unknown> }; return row.extras; } });
+  mcpToolNames = mcp.toolNames;
 
   app.get('/v1/radar', radar);
   app.get('/v2/radar', radar);
@@ -456,7 +464,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     // knows the features, plan and trading state: no sidebar item, plan chip or trade panel changes size when the
     // config request returns (layout shift). `<` is escaped so the JSON can never close the script element.
     const shellFile = readFileSync(resolve(web, 'index.html'), 'utf8');
-    const inlineConfig = () => `<script id="eko-config" type="application/json">${JSON.stringify(publicConfig(tradingConfig, { accounts: !!opts.accounts, ...(opts.flags ? { flags: opts.flags } : {}), ...(opts.token ? { token: opts.token } : {}) }, chain)).replace(/</g, '\\u003c')}</script>`;
+    const inlineConfig = () => `<script id="eko-config" type="application/json">${JSON.stringify(configView()).replace(/</g, '\\u003c')}</script>`;
     const shell = { toString: () => shellFile.replace('<!--eko:head-->', `<!--eko:head-->${inlineConfig()}`) };
     const html = (doc: string | { toString(): string }) => (_req: unknown, reply: FastifyReply) => reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(String(doc));
     // Hashed bundles never change; fonts and landing media keep their names, so they get a month (and a day of

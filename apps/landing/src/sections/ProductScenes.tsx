@@ -439,17 +439,16 @@ export function Harness() {
     <Scene
       id="harness"
       number="02"
-      label="Agent harness"
+      label="Agent harness · MCP live"
       title={
         <>
           Your agent.
           <br />
-          Your rules.
+          Live MCP preflight.
         </>
       }
-      description="Set the boundaries before the next action. Put context, policies and human approval in the same workspace."
-      planned
-      footnote="Interactive example. External-agent preflight checks are advisory; enforcement depends on the execution setup. These controls do not change an agent or account."
+      description="Connect Claude Code, Cursor, or any MCP agent directly to POST /mcp for live verdicts, preflight checks, dump tests, and unsigned trade preparation."
+      footnote="Live stateless MCP server at POST /mcp (11 tools: coin_verdict, coin_card, playbook_match, deployer_history, new_launches, coins, watch, preflight, trade_prepare, journal, dump_test) and setup packs at /v1/packs. External-agent preflight checks are advisory; EKO never holds keys or signs transactions. Hosted autonomous agents and Loop Lab remain planned drops."
     >
       <div className="ps-feature-layout">
         <motion.div
@@ -563,25 +562,28 @@ export function Harness() {
           transition={{ duration: 0.75, delay: 0.18 }}
           className="ps-feature-copy"
         >
-          <span className="ps-eyebrow">BOUNDARIES BEFORE EXECUTION</span>
+          <span className="ps-eyebrow">LIVE AT POST /MCP · 11 TOOLS</span>
           <h3>
-            Give every action
-            <br />a clear boundary.
+            Check every coin
+            <br />
+            before your agent acts.
           </h3>
           <ul>
-            <Feature title="Define the policy.">
-              Position limits, blocked assets and approval thresholds make your
-              intent explicit.
+            <Feature title="Read live on-chain senses.">
+              Call <code>coin_verdict</code>, <code>coin_card</code>, <code>dump_test</code>, and{" "}
+              <code>deployer_history</code> directly over stateless HTTP MCP.
             </Feature>
-            <Feature title="Inspect the reason.">
-              Know which policy was checked and why an action needs attention.
+            <Feature title="Run preflight & unsigned quotes.">
+              Call <code>preflight</code> before an order and <code>trade_prepare</code> for
+              non-custodial unsigned calldata your wallet signs.
             </Feature>
-            <Feature title="Keep people in the loop.">
-              Review decisions with their context, before the next step.
+            <Feature title="Keep humans in the loop.">
+              Write agent reasoning with <code>journal</code> and stream events via{" "}
+              <code>watch</code>; setup packs are live at <code>/v1/packs</code>.
             </Feature>
           </ul>
-          <a href="#flight-recorder" className="eko-text-link">
-            Follow the decision trail <span>↗</span>
+          <a href="/radar" className="eko-text-link">
+            Open terminal &amp; Agent MCP setup <span>↗</span>
           </a>
         </motion.div>
       </div>

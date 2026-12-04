@@ -84,6 +84,9 @@
 .sv-found-id b{font:400 18px/1.1 var(--display);letter-spacing:-.03em}
 .sv-found-id span{font-size:13px;color:var(--muted)}
 .sv-coins .htile{text-decoration:none}
+.sv-coins .htile-sym{display:inline-flex;align-items:baseline;gap:6px;min-width:0}
+.sv-ca{font:500 11px/1 var(--mono);letter-spacing:.02em;color:var(--muted);opacity:.82;white-space:nowrap}
+.sv-row-name{display:inline-flex;align-items:baseline;gap:6px;min-width:0}
 .sv-coins .htile .verdict{flex:none}
 .sv-coins .htile-facts span{font-size:13px}
 .sv-toggle{display:inline-flex;align-items:center;gap:12px;min-height:40px;font:500 15px/1 var(--sans);color:var(--ink);cursor:pointer}

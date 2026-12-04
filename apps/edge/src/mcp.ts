@@ -327,7 +327,7 @@ export function mcpInstructions(d: Pick<McpDeps, 'edge'>): string {
     + UNTRUSTED_NOTICE;
 }
 
-export function registerMcp(app: FastifyInstance, d: McpDeps): McpPlace {
+export function registerMcp(app: FastifyInstance, d: McpDeps): McpPlace & { toolNames(): string[] } {
   const tools = mcpTools(d), byName = new Map(tools.map(t => [t.name, t])), chain = d.edge.chain.profile;
   const perClient = limiter(120, 60_000), perAddress = limiter(600, 60_000);
   const rpc = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id, result });
@@ -395,5 +395,5 @@ export function registerMcp(app: FastifyInstance, d: McpDeps): McpPlace {
     const out = await handle(body as never);
     return out === null ? reply.code(202).send() : out;
   });
-  return place;
+  return { ...place, toolNames: () => tools.map(t => t.name) };
 }

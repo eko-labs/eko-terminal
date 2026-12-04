@@ -102,6 +102,14 @@ describe('hard danger and partial history', () => {
     expect(crashed.cappedBy).toBe('Sharp 1h drop');
   });
 
+  it('caps a Clear coin with dust liquidity (< $50) at 72', () => {
+    const dust = ekoScore({ ...strong, liquidityUsd: 26, marketCapUsd: 150, verdict: 'clear' })!;
+    expect(dust.band).toBe('ok');
+    expect(dust.value).toBeLessThanOrEqual(72);
+    expect(dust.cap).toBe(72);
+    expect(dust.cappedBy).toBe('Thin liquidity (< $50)');
+  });
+
   it('a refused sell on a coin not graded Danger sits at the bottom of its band', () => {
     expect(ekoScore({ ...strong, verdict: 'monitor', sellCheck: 'refused' })!.value).toBe(40);
   });
