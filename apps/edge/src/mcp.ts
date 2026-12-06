@@ -174,7 +174,7 @@ export function mcpTools(d: McpDeps): Tool[] {
         known(args, ['coin']);
         const { address, coin, a } = await assessed(args.coin), score = coinSummary(coin, a, edge.ctx()).ekoScore;
         const verdict = a?.verdict ?? { coin: address, level: 'pending', reasons: [], playbooks: [] };
-        return { ...verdict, launchpad: coin.launchpad, explorer: explorerOf(address), ekoScore: score ? { ...score, label: EKO_SCORE_BAND_LABEL[score.band] } : null, ...extras(coin) };
+        return { ...verdict, launchpad: coin.launchpad, explorer: explorerOf(address), rulesSource: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks', ekoScore: score ? { ...score, label: EKO_SCORE_BAND_LABEL[score.band] } : null, ...extras(coin) };
       } },
     { name: 'guarded_quote', needsKey: false, readOnly: true,
       description: `Live walletless ${text.tradeVenue} trade quote and guard simulation for a ${text.token}: quotes the on-chain route, runs the live buy-then-sell honeypot check and verdict guard, and returns guard.decision (allow, warn, or refuse) with price impact and exit cost. No wallet or API key required; EKO never signs or sends.`,

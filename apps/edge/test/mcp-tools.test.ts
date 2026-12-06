@@ -309,15 +309,24 @@ describe('public guarded_quote and /v1/config discovery', () => {
 
     const rawCfg = (await app.inject({ method: 'GET', url: '/v1/config' })).body;
     const cfg = JSON.parse(rawCfg);
+    expect(cfg.source).toEqual({
+      repo: 'https://github.com/eko-labs/eko-terminal',
+      rules: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks',
+      scoreMath: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
+      healthEndpoint: '/health',
+      scoreboardEndpoint: '/v1/scoreboard',
+    });
     expect(cfg.trading.quoteEndpoint).toBe('/v1/trade/quote');
     expect(cfg.mcp.endpoint).toBe('/mcp');
     expect(cfg.mcp.tools).toContain('guarded_quote');
     expect(cfg.mcp.tools.slice(0, 2)).toEqual(['coin_verdict', 'guarded_quote']);
-    // Both mcp and trading sit near the top of /v1/config so truncated config reads always see them.
+    // source, mcp and trading all sit near the top of /v1/config so truncated config reads always see them.
+    expect(rawCfg.indexOf('"source"')).toBeGreaterThan(0);
+    expect(rawCfg.indexOf('"source"')).toBeLessThan(1400);
     expect(rawCfg.indexOf('"mcp"')).toBeGreaterThan(0);
-    expect(rawCfg.indexOf('"mcp"')).toBeLessThan(1200);
+    expect(rawCfg.indexOf('"mcp"')).toBeLessThan(1400);
     expect(rawCfg.indexOf('"trading"')).toBeGreaterThan(0);
-    expect(rawCfg.indexOf('"trading"')).toBeLessThan(1200);
+    expect(rawCfg.indexOf('"trading"')).toBeLessThan(1400);
 
     // Public call with NO API key and NO wallet succeeds and returns live guard decision + explorer links.
     const res = (await app.inject({

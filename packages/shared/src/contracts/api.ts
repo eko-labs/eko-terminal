@@ -88,6 +88,14 @@ export const PublicConfigSchema = z.object({
     packsEndpoint: z.string(),
     tools: z.array(z.string()),
   }).optional(),
+  /** Public source-available repository and deterministic verification endpoints for independent inspection. */
+  source: z.object({
+    repo: z.string(),
+    rules: z.string(),
+    scoreMath: z.string(),
+    healthEndpoint: z.string(),
+    scoreboardEndpoint: z.string(),
+  }).optional(),
 });
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;
 export const MeSchema = z.object({

@@ -273,6 +273,13 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
   return {
     chain: { key: chain.key, id: chain.id, name: chain.name, native: chain.native, explorerUrl: chain.explorerUrl, publicRpcUrl: chain.publicRpc },
     phase: 'launch_week',
+    source: {
+      repo: 'https://github.com/eko-labs/eko-terminal',
+      rules: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks',
+      scoreMath: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
+      healthEndpoint: '/health',
+      scoreboardEndpoint: '/v1/scoreboard',
+    },
     ...(features.mcp ? { mcp: features.mcp } : {}),
     // Wallet trading when enabled (no fee); no receipts contract, burn or dev wallet.
     trading: trading ? { liveEnabled: true, maxTradeUsd: trading.maxTradeUsd, routers: [...trading.routers], spenders: [...trading.spenders], permit2: trading.permit2, quoteEndpoint: '/v1/trade/quote' }

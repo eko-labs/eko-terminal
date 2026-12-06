@@ -164,7 +164,7 @@ export function Senses() {
       description="Follow the participants, read the liquidity, and understand the reasons behind a signal."
       footnote={
         view.live
-          ? `Live readings from EKO Radar on ${CHAIN_NAME}${view.block !== null ? ` at block ${blockLabel(view.block)}` : ""}. Verdicts describe risk at one block; they do not establish certainty.`
+          ? `Live readings from EKO Radar on ${CHAIN_NAME}${view.block !== null ? ` at block ${blockLabel(view.block)}` : ""}. Deterministic playbook rules and eth_call sell-check source: github.com/eko-labs/eko-terminal. Verdicts describe risk at one block; they do not establish certainty.`
           : "Illustrative cards use the imported terminal’s frozen sample data. Signal and wallet classifications are beta; they do not establish certainty."
       }
     >
@@ -465,7 +465,7 @@ export function Harness() {
         </>
       }
       description="Connect Claude Code, Cursor, or any MCP agent directly to POST /mcp for live verdicts, guarded Uniswap v4 quotes, preflight checks, and unsigned trade preparation."
-      footnote="Live stateless MCP server at POST /mcp (12 tools: coin_verdict, guarded_quote, coin_card, playbook_match, deployer_history, new_launches, coins, watch, preflight, trade_prepare, journal, dump_test), public walletless guarded quotes at POST /v1/trade/quote, and setup packs at /v1/packs. External-agent preflight checks are advisory; EKO never holds keys or signs transactions. Hosted autonomous agents and Loop Lab remain planned drops."
+      footnote="Live stateless MCP server at POST /mcp (12 tools: coin_verdict, guarded_quote, coin_card, playbook_match, deployer_history, new_launches, coins, watch, preflight, trade_prepare, journal, dump_test), public walletless guarded quotes at POST /v1/trade/quote, setup packs at /v1/packs, replayable honeypot proofs at /v1/scoreboard, build commit at /health, and source-available deterministic rules at github.com/eko-labs/eko-terminal. External-agent preflight checks are advisory; EKO never holds keys or signs transactions. Hosted autonomous agents and Loop Lab remain planned drops."
     >
       <div className="ps-feature-layout">
         <motion.div

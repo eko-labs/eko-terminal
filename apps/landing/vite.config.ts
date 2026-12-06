@@ -33,7 +33,7 @@ function precompress(): Plugin {
 // One landing build per chain: VITE_EKO_CHAIN (Dockerfile.edge passes EKO_CHAIN) picks the copy in src/chain.ts.
 // index.html is the Elysium page as it has always been and an Elysium build leaves it untouched; a Robinhood build
 // swaps its description meta for the Robinhood one (the non-affiliation line the earlier Robinhood landing used).
-const ROBINHOOD_DESCRIPTION = 'Live trench terminal, on-chain risk scanner, guarded Uniswap v4 quotes, and stateless MCP preflight server (/mcp) built on Robinhood Chain. Not affiliated with, endorsed by, or officially connected with Robinhood Markets, Inc.'
+const ROBINHOOD_DESCRIPTION = 'Source-available trench terminal, deterministic on-chain risk scanner (github.com/eko-labs/eko-terminal), guarded Uniswap v4 quotes, and stateless MCP preflight server (/mcp) built on Robinhood Chain. Not affiliated with, endorsed by, or officially connected with Robinhood Markets, Inc.'
 
 function chainHtml(chain: string | undefined): Plugin {
   return {
