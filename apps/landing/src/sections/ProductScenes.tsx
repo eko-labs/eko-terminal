@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { motion, useInView, useReducedMotion } from "framer-motion";
 import { radarProfiles, Sparkline, Verdict } from "./EkoDashboard";
 import { CHAIN_NAME } from "../chain";
-import { blockLabel, pickThree, useRadarPreview } from "../lib/liveRadar";
+import { blockLabel, pickThree, useLiveQuote, useRadarPreview } from "../lib/liveRadar";
 import ekoMark from "../assets/eko-mark.svg";
 import "./product-scenes.css";
 
@@ -427,6 +427,14 @@ export function Senses() {
 }
 
 export function Harness() {
+  const view = useRadarPreview();
+  const liveCoin = view.live
+    ? (view.coins.find((c) => (c.verdict === "clear" || c.verdict === "monitor") && (c.liquidityUsd ?? 0) >= 500)
+      ?? view.coins.find((c) => c.verdict !== "danger")
+      ?? view.coins[0]
+      ?? null)
+    : null;
+  const liveQuote = useLiveQuote(liveCoin?.address ?? null);
   const [limit, setLimit] = useState(5),
     [approval, setApproval] = useState(true);
   const exceeds = 7 > limit;
@@ -435,6 +443,15 @@ export function Harness() {
     : approval
       ? "Approval selected"
       : "Within sample limit";
+  const venueLabel = liveQuote?.venue === "pons_curve" ? "Pons curve" : "Uniswap v4";
+  const impactPct = liveQuote ? `${(liveQuote.priceImpactBps / 100).toFixed(2)}%` : null;
+  const guardLabel = liveQuote
+    ? liveQuote.decision === "allow"
+      ? "Allow"
+      : liveQuote.decision === "warn"
+        ? "Warn"
+        : "Refuse"
+    : null;
   return (
     <Scene
       id="harness"
@@ -447,8 +464,8 @@ export function Harness() {
           Live MCP preflight.
         </>
       }
-      description="Connect Claude Code, Cursor, or any MCP agent directly to POST /mcp for live verdicts, preflight checks, dump tests, and unsigned trade preparation."
-      footnote="Live stateless MCP server at POST /mcp (12 tools: coin_verdict, coin_card, playbook_match, deployer_history, new_launches, coins, watch, guarded_quote, preflight, trade_prepare, journal, dump_test), public walletless guarded quotes at POST /v1/trade/quote, and setup packs at /v1/packs. External-agent preflight checks are advisory; EKO never holds keys or signs transactions. Hosted autonomous agents and Loop Lab remain planned drops."
+      description="Connect Claude Code, Cursor, or any MCP agent directly to POST /mcp for live verdicts, guarded Uniswap v4 quotes, preflight checks, and unsigned trade preparation."
+      footnote="Live stateless MCP server at POST /mcp (12 tools: coin_verdict, guarded_quote, coin_card, playbook_match, deployer_history, new_launches, coins, watch, preflight, trade_prepare, journal, dump_test), public walletless guarded quotes at POST /v1/trade/quote, and setup packs at /v1/packs. External-agent preflight checks are advisory; EKO never holds keys or signs transactions. Hosted autonomous agents and Loop Lab remain planned drops."
     >
       <div className="ps-feature-layout">
         <motion.div
@@ -541,17 +558,25 @@ export function Harness() {
             aria-live="polite"
           >
             <span className="ps-receipt-icon" aria-hidden="true">
-              {exceeds || approval ? "◇" : "✓"}
+              {liveQuote ? (liveQuote.decision === "allow" ? "✓" : liveQuote.decision === "refuse" ? "⊗" : "◇") : exceeds || approval ? "◇" : "✓"}
             </span>
             <div>
-              <small>PREFLIGHT / EXAMPLE</small>
-              <strong>{decision}</strong>
+              <small>
+                {liveQuote && liveCoin
+                  ? `LIVE GUARDED QUOTE · $${liveCoin.symbol} · ${venueLabel.toUpperCase()}`
+                  : "PREFLIGHT / EXAMPLE"}
+              </small>
+              <strong>
+                {liveQuote ? `${guardLabel} · ${impactPct} impact` : decision}
+              </strong>
               <p>
-                {exceeds
-                  ? `The sample position exceeds your ${limit}% limit.`
-                  : approval
-                    ? "The position fits; a human review is selected."
-                    : "The position fits your selected limit."}
+                {liveQuote
+                  ? `Simulated $${liveQuote.amountUsd} buy${liveQuote.asOfBlock !== null ? ` at block ${blockLabel(liveQuote.asOfBlock)}` : ""} (${liveQuote.checksPassed}/${liveQuote.checksTotal} checks ok). Policy rule: ${decision.toLowerCase()}.`
+                  : exceeds
+                    ? `The sample position exceeds your ${limit}% limit.`
+                    : approval
+                      ? "The position fits; a human review is selected."
+                      : "The position fits your selected limit."}
               </p>
             </div>
           </motion.div>

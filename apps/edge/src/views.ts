@@ -272,15 +272,16 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
   const on = new Set<string>([...(features.accounts ? ['approvals'] : []), ...(features.flags ?? [])]);
   return {
     chain: { key: chain.key, id: chain.id, name: chain.name, native: chain.native, explorerUrl: chain.explorerUrl, publicRpcUrl: chain.publicRpc },
-    phase: 'launch_week', flags: Object.fromEntries(FlagNameSchema.options.map(f => [f, on.has(f)])) as PublicConfig['flags'],
-    tiers: (['listener', 'reader', 'oracle', 'source'] as const).map(tier => ({ tier, minBalance: null, feeBps: 0,
-      limits: { agents: 1, deepResearchPerDay: 0, loopBacktestsPerDay: 0, realtime: true }, perks: [] })),
+    phase: 'launch_week',
+    ...(features.mcp ? { mcp: features.mcp } : {}),
     // Wallet trading when enabled (no fee); no receipts contract, burn or dev wallet.
     trading: trading ? { liveEnabled: true, maxTradeUsd: trading.maxTradeUsd, routers: [...trading.routers], spenders: [...trading.spenders], permit2: trading.permit2, quoteEndpoint: '/v1/trade/quote' }
       : { liveEnabled: false, maxTradeUsd: 0, routers: [], spenders: [] },
+    flags: Object.fromEntries(FlagNameSchema.options.map(f => [f, on.has(f)])) as PublicConfig['flags'],
+    tiers: (['listener', 'reader', 'oracle', 'source'] as const).map(tier => ({ tier, minBalance: null, feeBps: 0,
+      limits: { agents: 1, deepResearchPerDay: 0, loopBacktestsPerDay: 0, realtime: true }, perks: [] })),
     contracts: {}, wallets: { burn: zeroAddress, dev: zeroAddress },
     burnBoard: { heroPctSupply: 0, heroUsd24h: 0 }, drops: [], loops: { maxBars: 10000, syncMaxBars: 2000 }, exampleScans: [] as Address[],
     ...(features.token ? { token: features.token } : {}),
-    ...(features.mcp ? { mcp: features.mcp } : {}),
   };
 }

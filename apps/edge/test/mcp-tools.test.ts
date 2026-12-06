@@ -307,12 +307,19 @@ describe('public guarded_quote and /v1/config discovery', () => {
     } as unknown as NonNullable<Parameters<typeof buildServer>[1]>['trading'];
     const app = buildServer(edge, { rpc: noRpc, trading: fakeTrading });
 
-    const cfg = (await app.inject({ method: 'GET', url: '/v1/config' })).json();
+    const rawCfg = (await app.inject({ method: 'GET', url: '/v1/config' })).body;
+    const cfg = JSON.parse(rawCfg);
     expect(cfg.trading.quoteEndpoint).toBe('/v1/trade/quote');
     expect(cfg.mcp.endpoint).toBe('/mcp');
     expect(cfg.mcp.tools).toContain('guarded_quote');
+    expect(cfg.mcp.tools.slice(0, 2)).toEqual(['coin_verdict', 'guarded_quote']);
+    // Both mcp and trading sit near the top of /v1/config so truncated config reads always see them.
+    expect(rawCfg.indexOf('"mcp"')).toBeGreaterThan(0);
+    expect(rawCfg.indexOf('"mcp"')).toBeLessThan(1200);
+    expect(rawCfg.indexOf('"trading"')).toBeGreaterThan(0);
+    expect(rawCfg.indexOf('"trading"')).toBeLessThan(1200);
 
-    // Public call with NO API key and NO wallet succeeds and returns live guard decision.
+    // Public call with NO API key and NO wallet succeeds and returns live guard decision + explorer links.
     const res = (await app.inject({
       method: 'POST', url: '/mcp',
       headers: { 'content-type': 'application/json' },
@@ -320,6 +327,11 @@ describe('public guarded_quote and /v1/config discovery', () => {
     })).json();
     expect(res.result.isError).toBeUndefined();
     expect(res.result.structuredContent.guard.decision).toBe('refuse');
+    expect(res.result.structuredContent.explorer).toEqual({
+      token: `${chain.profile.explorerUrl}/token/${coin}`,
+      holders: `${chain.profile.explorerUrl}/token/${coin}?tab=holders`,
+      holdersApi: `${chain.profile.explorerUrl}/api/v2/tokens/${coin}/holders`,
+    });
     expect(calls).toEqual([{ req: { coin, side: 'buy', amountUsd: 50, slippageBps: 100, riskMode: 'safe' }, wallet: null }]);
     await app.close();
   });

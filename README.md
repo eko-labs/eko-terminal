@@ -31,7 +31,7 @@ other Elysium launchpads); that deployment is paused.
 | **Coin pages** | Live 5m tape pulse, repeat early-buyer signals (`/v2/coins/:address/smart-buyers`), 1-click inline wallet tracking (`+ Track`), chart and trades, interactive **Verify the math** sell check, top holders and bundles, deployer history, and linked devs. |
 | **Scan** | Paste or deep-link (`/scan?address=0x…`) any token address for an immediate block-stamped check and interactive sell-check proof. |
 | **Trading** | Non-custodial wallet trading with customizable ETH/USD presets, Quick Buy, 25%/50%/100% sells, live on-chain unrealized P&L (`/v1/coins/:address/position`), and a 1-click switch to Sell 100% when Danger is flagged on a held coin. Zero terminal fee. |
-| **Agent MCP (`/mcp`)** | Connect Claude Desktop, Cursor, or custom trading bots via the in-app **Agent MCP** modal with copyable configs and a live `check_coin` preview. |
+| **Agent MCP (`/mcp`)** | Connect Claude Desktop, Cursor, or custom trading bots via the in-app **Agent MCP** modal with copyable configs, live `coin_verdict` / `guarded_quote` tools, and setup packs at `/v1/packs`. |
 | **Scoreboard** | Traps caught and blocked with replayable sell checks, missed honeypots, and factual launch-cohort patterns. |
 
 ## How it works

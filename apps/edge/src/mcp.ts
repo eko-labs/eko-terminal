@@ -157,6 +157,12 @@ export function mcpTools(d: McpDeps): Tool[] {
     return { address: getAddress(raw), coin, a: await edge.fresh(coin) };
   };
   const extras = (coin: CoinState) => { const x = d.extras?.(coin); return x && Object.keys(x).length ? { extras: x } : {}; };
+  const explorerBase = chain.explorerUrl.replace(/\/+$/, '');
+  const explorerOf = (address: Address) => ({
+    token: `${explorerBase}/token/${address}`,
+    holders: `${explorerBase}/token/${address}?tab=holders`,
+    holdersApi: `${explorerBase}/api/v2/tokens/${address}/holders`,
+  });
   const nearGradPct = chain.nearGradBps / 100;
   // Watch: calls a minute, and calls waiting at once, per agent key (or address).
   const watchLimit = limiter(WATCH_PER_MIN, 60_000), waiting = new Map<string, number>();
@@ -168,7 +174,35 @@ export function mcpTools(d: McpDeps): Tool[] {
         known(args, ['coin']);
         const { address, coin, a } = await assessed(args.coin), score = coinSummary(coin, a, edge.ctx()).ekoScore;
         const verdict = a?.verdict ?? { coin: address, level: 'pending', reasons: [], playbooks: [] };
-        return { ...verdict, launchpad: coin.launchpad, ekoScore: score ? { ...score, label: EKO_SCORE_BAND_LABEL[score.band] } : null, ...extras(coin) };
+        return { ...verdict, launchpad: coin.launchpad, explorer: explorerOf(address), ekoScore: score ? { ...score, label: EKO_SCORE_BAND_LABEL[score.band] } : null, ...extras(coin) };
+      } },
+    { name: 'guarded_quote', needsKey: false, readOnly: true,
+      description: `Live walletless ${text.tradeVenue} trade quote and guard simulation for a ${text.token}: quotes the on-chain route, runs the live buy-then-sell honeypot check and verdict guard, and returns guard.decision (allow, warn, or refuse) with price impact and exit cost. No wallet or API key required; EKO never signs or sends.`,
+      inputSchema: { type: 'object', properties: {
+        coin: coinArg,
+        side: { type: 'string', enum: ['buy', 'sell'], default: 'buy' },
+        amountUsd: { type: 'number', exclusiveMinimum: 0, maximum: 1000, default: 25 },
+        slippageBps: { type: 'integer', minimum: 10, maximum: 5000, default: 100 },
+        riskMode: { type: 'string', enum: ['safe', 'balanced', 'degen'], default: 'balanced' },
+      }, required: ['coin'], additionalProperties: false },
+      run: async (args, _agent, call = { client: 'local', signal: new AbortController().signal }) => {
+        if (!d.trading) throw new ToolError('Trading quotes are not enabled on this deployment.');
+        if (typeof args.coin !== 'string' || !isAddress(args.coin, { strict: false })) throw new ToolError('coin must be an address.');
+        const side = args.side === 'sell' ? 'sell' : 'buy';
+        const amountUsd = args.amountUsd === undefined ? 25 : Number(args.amountUsd);
+        const slippageBps = args.slippageBps === undefined ? 100 : Number(args.slippageBps);
+        const riskMode = args.riskMode === 'safe' || args.riskMode === 'degen' ? args.riskMode : 'balanced';
+        if (!(amountUsd > 0) || !Number.isFinite(amountUsd)) throw new ToolError('amountUsd must be a positive number.');
+        if (!(slippageBps >= 10 && slippageBps <= 5000) || !Number.isInteger(slippageBps)) throw new ToolError('slippageBps must be an integer between 10 and 5000.');
+        const address = getAddress(args.coin);
+        try {
+          const quote = await d.trading.quote({ coin: address, side, amountUsd, slippageBps, riskMode }, null, call.ip ?? call.client);
+          return { ...quote, explorer: explorerOf(address) };
+        } catch (e) {
+          const err = e as { status?: number; message?: string };
+          if (err.status) throw new ToolError(err.message || 'Could not simulate a guarded quote for this coin.');
+          throw e;
+        }
       } },
     { name: 'coin_card', needsKey: false, readOnly: true,
       description: `EKO coin card for a ${text.token} ${on} (${covers}): identity and launchpad, price, tradeability (buy-then-sell check, exit cost, anti-snipe fee), supply (top holders, deployer, early buyers), liquidity, the verdict and ${scoreWords}. Read-only.`,
@@ -253,32 +287,6 @@ export function mcpTools(d: McpDeps): Tool[] {
           return { ...r, note: UNTRUSTED_NOTICE };
         } finally {
           if (waitSec > 0) { const n = (waiting.get(call.client) ?? 1) - 1; if (n > 0) waiting.set(call.client, n); else waiting.delete(call.client); }
-        }
-      } },
-    { name: 'guarded_quote', needsKey: false, readOnly: true,
-      description: `Live walletless ${text.tradeVenue} trade quote and guard simulation for a ${text.token}: quotes the on-chain route, runs the live buy-then-sell honeypot check and verdict guard, and returns guard.decision (allow, warn, or refuse) with price impact and exit cost. No wallet or API key required; EKO never signs or sends.`,
-      inputSchema: { type: 'object', properties: {
-        coin: coinArg,
-        side: { type: 'string', enum: ['buy', 'sell'], default: 'buy' },
-        amountUsd: { type: 'number', exclusiveMinimum: 0, maximum: 1000, default: 25 },
-        slippageBps: { type: 'integer', minimum: 10, maximum: 5000, default: 100 },
-        riskMode: { type: 'string', enum: ['safe', 'balanced', 'degen'], default: 'balanced' },
-      }, required: ['coin'], additionalProperties: false },
-      run: async (args, _agent, call = { client: 'local', signal: new AbortController().signal }) => {
-        if (!d.trading) throw new ToolError('Trading quotes are not enabled on this deployment.');
-        if (typeof args.coin !== 'string' || !isAddress(args.coin, { strict: false })) throw new ToolError('coin must be an address.');
-        const side = args.side === 'sell' ? 'sell' : 'buy';
-        const amountUsd = args.amountUsd === undefined ? 25 : Number(args.amountUsd);
-        const slippageBps = args.slippageBps === undefined ? 100 : Number(args.slippageBps);
-        const riskMode = args.riskMode === 'safe' || args.riskMode === 'degen' ? args.riskMode : 'balanced';
-        if (!(amountUsd > 0) || !Number.isFinite(amountUsd)) throw new ToolError('amountUsd must be a positive number.');
-        if (!(slippageBps >= 10 && slippageBps <= 5000) || !Number.isInteger(slippageBps)) throw new ToolError('slippageBps must be an integer between 10 and 5000.');
-        try {
-          return await d.trading.quote({ coin: getAddress(args.coin), side, amountUsd, slippageBps, riskMode }, null, call.ip ?? call.client);
-        } catch (e) {
-          const err = e as { status?: number; message?: string };
-          if (err.status) throw new ToolError(err.message || 'Could not simulate a guarded quote for this coin.');
-          throw e;
         }
       } },
     { name: 'preflight', needsKey: true, readOnly: false,

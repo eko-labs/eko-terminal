@@ -158,3 +158,74 @@ export function pickThree(coins: PreviewCoin[], live: boolean): PreviewCoin[] {
 }
 
 export const blockLabel = (n: number) => n.toLocaleString("en-US");
+
+export type LiveQuotePreview = {
+  coin: string;
+  amountUsd: number;
+  venue: string;
+  decision: "allow" | "warn" | "refuse";
+  priceImpactBps: number;
+  checksPassed: number;
+  checksTotal: number;
+  asOfBlock: number | null;
+};
+
+type RawQuotePayload = {
+  coin?: unknown;
+  amountUsd?: unknown;
+  route?: { venue?: unknown };
+  priceImpactBps?: unknown;
+  asOfBlock?: unknown;
+  guard?: { decision?: unknown; checks?: Array<{ status?: unknown }> };
+};
+
+let quoteLoadedFor: string | null = null;
+let quotePromise: Promise<LiveQuotePreview | null> | null = null;
+
+function parseQuote(raw: RawQuotePayload | null): LiveQuotePreview | null {
+  if (!raw || typeof raw.coin !== "string") return null;
+  const decision = raw.guard?.decision;
+  if (decision !== "allow" && decision !== "warn" && decision !== "refuse") return null;
+  const checks = Array.isArray(raw.guard?.checks) ? raw.guard.checks : [];
+  const checksPassed = checks.filter((c) => c?.status === "ok" || c?.status === "pass").length;
+  return {
+    coin: raw.coin,
+    amountUsd: num(raw.amountUsd) ?? 25,
+    venue: typeof raw.route?.venue === "string" ? raw.route.venue : "uniswap_v4",
+    decision,
+    priceImpactBps: num(raw.priceImpactBps) ?? 0,
+    checksPassed,
+    checksTotal: checks.length,
+    asOfBlock: num(raw.asOfBlock),
+  };
+}
+
+/** One read-only walletless guarded quote per page load, proving live route simulation on the landing page. */
+export function loadLiveQuote(address: string): Promise<LiveQuotePreview | null> {
+  if (quoteLoadedFor === address && quotePromise) return quotePromise;
+  quoteLoadedFor = address;
+  quotePromise = fetch("/v1/trade/quote", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ coin: address, side: "buy", amountUsd: 25, slippageBps: 100, riskMode: "balanced" }),
+  })
+    .then((r) => (r.ok ? (r.json() as Promise<RawQuotePayload>) : null))
+    .then(parseQuote)
+    .catch(() => null);
+  return quotePromise;
+}
+
+export function useLiveQuote(address: string | null): LiveQuotePreview | null {
+  const [quote, setQuote] = useState<LiveQuotePreview | null>(null);
+  useEffect(() => {
+    if (!address) return;
+    let on = true;
+    void loadLiveQuote(address).then((q) => {
+      if (on && q) setQuote(q);
+    });
+    return () => {
+      on = false;
+    };
+  }, [address]);
+  return quote;
+}
