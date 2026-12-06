@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import WebSocket from 'ws';
@@ -397,6 +400,33 @@ describe('5. WatchStream.waiters cleanup on timeout and abort (watch-waiters-lea
       expect(watch.waiting).toBe(0);
     } finally {
       watch.stop();
+    }
+  });
+});
+
+describe('6. HTML responses carry strict CSP and security headers', () => {
+  it('sets script-src self (without unsafe-inline) and framing/MIME defenses on landing and terminal HTML', async () => {
+    const webDist = mkdtempSync(join(tmpdir(), 'eko-web-csp-'));
+    const landingDist = mkdtempSync(join(tmpdir(), 'eko-landing-csp-'));
+    try {
+      writeFileSync(join(webDist, 'index.html'), '<!doctype html><html><head><!--eko:head--></head><body>web</body></html>');
+      writeFileSync(join(landingDist, 'index.html'), '<!doctype html><html><head><!--eko:head--></head><body>landing</body></html>');
+      const { app } = makeServer({ webDist, landingDist });
+      for (const url of ['/', '/radar']) {
+        const res = await app.inject({ url });
+        expect(res.statusCode).toBe(200);
+        const csp = String(res.headers['content-security-policy'] ?? '');
+        expect(csp).toContain("script-src 'self'");
+        expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+        expect(csp).toContain("object-src 'none'");
+        expect(csp).toContain("frame-ancestors 'none'");
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+        expect(res.headers['x-frame-options']).toBe('DENY');
+        expect(res.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+      }
+    } finally {
+      rmSync(webDist, { recursive: true, force: true });
+      rmSync(landingDist, { recursive: true, force: true });
     }
   });
 });

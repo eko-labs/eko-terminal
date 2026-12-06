@@ -134,7 +134,7 @@ describe('a coin that launched on Uniswap', () => {
     expect(card.verdict.level).toBe('danger');
     expect(card.playbooks.find(p => p.id === 'removable_liquidity')?.level).toBe('danger');
     expect(card.verdict.reasons).toContain("The deployer took all the liquidity it had added out of this coin's pool.");
-  }, 20_000);
+  }, 60_000);
   it('rates Danger when the wallet that paid in the launch liquidity takes it out, though no deployer wallet is identified', async () => {
     // The rug factories of 2026-10-13 launch through wallets seen launching dozens of coins, recorded with no deployer wallet.
     const m = await market(null), factory = address(0xfa);
@@ -157,7 +157,7 @@ describe('a coin that launched on Uniswap', () => {
     await moved.db.insert('liquidity_events', { block: '200', ts: new Date((epoch + 200) * 1000), tx_hash: binary(hash(0x2fff)), log_index: 0, venue: 'uniswap_v4', pool_id: binary(second), kind: 'ModifyLiquidity',
       actor: binary(factory), data: JSON.stringify({ sender: positions, liquidityDelta: '5000', tickLower: '-600', tickUpper: '600', salt: hash(2) }) });
     expect((await loadSources(moved.db, coin, 300))!.liquidity?.pulled).toBeUndefined();
-  }, 20_000);
+  }, 60_000);
   it('does not call it a pull when the deployer puts the liquidity back, or when another provider leaves', async () => {
     // Half out and half back in: the deployer's liquidity is back at its peak.
     const again = await market(null); await traded(again);

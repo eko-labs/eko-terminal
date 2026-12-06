@@ -471,7 +471,17 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     const shellFile = readFileSync(resolve(web, 'index.html'), 'utf8');
     const inlineConfig = () => `<script id="eko-config" type="application/json">${JSON.stringify(configView()).replace(/</g, '\\u003c')}</script>`;
     const shell = { toString: () => shellFile.replace('<!--eko:head-->', `<!--eko:head-->${inlineConfig()}`) };
-    const html = (doc: string | { toString(): string }) => (_req: unknown, reply: FastifyReply) => reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(String(doc));
+    const HTML_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+    const sendHtml = (reply: FastifyReply, doc: string) =>
+      reply
+        .header('cache-control', 'no-cache')
+        .header('content-security-policy', HTML_CSP)
+        .header('x-content-type-options', 'nosniff')
+        .header('x-frame-options', 'DENY')
+        .header('referrer-policy', 'strict-origin-when-cross-origin')
+        .type('text/html; charset=utf-8')
+        .send(doc);
+    const html = (doc: string | { toString(): string }) => (_req: unknown, reply: FastifyReply) => sendHtml(reply, String(doc));
     // Hashed bundles never change; fonts and landing media keep their names, so they get a month (and a day of
     // stale-while-revalidate) rather than forever; everything else (manifest, icons, the site bridge) an hour.
     const assetHeaders = (res: FastifyReply, path: string) => {
@@ -520,7 +530,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
         const doc = script && landingFile.includes('<!--eko:head-->')
           ? landingFile.replace('<!--eko:head-->', `<!--eko:head-->${script}`)
           : landingFile;
-        return reply.header('cache-control', 'no-cache').type('text/html; charset=utf-8').send(doc);
+        return sendHtml(reply, doc);
       });
       for (const [slug, page] of [['docs', 'docs.html'], ['whitepaper', 'whitepaper.html']] as const) {
         const file = resolve(landing, page);

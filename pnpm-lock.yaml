@@ -41,10 +41,10 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       fastify:
-        specifier: ^5.12.5
+        specifier: 5.12.5
         version: 5.12.5
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -66,13 +66,13 @@ importers:
         specifier: workspace:*
         version: link:../../packages/untrusted
       '@fastify/static':
-        specifier: ^10.1.5
+        specifier: 10.1.5
         version: 10.1.5
       '@fastify/websocket':
-        specifier: ^11.3.1
+        specifier: 11.3.1
         version: 11.3.1
       fastify:
-        specifier: ^5.12.5
+        specifier: 5.12.5
         version: 5.12.5
       tsx:
         specifier: ^4.23.15
@@ -81,10 +81,10 @@ importers:
         specifier: 2.56.9
         version: 2.56.9(typescript@6.0.3)(zod@4.6.7)
       ws:
-        specifier: ^8.23.0
-        version: 8.23.1
+        specifier: 8.23.0
+        version: 8.23.0
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -124,7 +124,7 @@ importers:
         specifier: 2.56.9
         version: 2.56.9(typescript@6.0.3)(zod@4.6.7)
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -146,7 +146,7 @@ importers:
         specifier: 2.56.9
         version: 2.56.9(typescript@6.0.3)(zod@4.6.7)
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -196,13 +196,13 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       fastify:
-        specifier: ^5.12.5
+        specifier: 5.12.5
         version: 5.12.5
       pino:
         specifier: ^10.3.1
         version: 10.3.1
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -270,25 +270,25 @@ importers:
         specifier: ^0.5.8
         version: 0.5.8
       '@fastify/cookie':
-        specifier: ^11.1.2
+        specifier: 11.1.2
         version: 11.1.2
       '@fastify/cors':
-        specifier: ^11.3.0
+        specifier: 11.3.0
         version: 11.3.0
       '@fastify/rate-limit':
-        specifier: ^11.2.0
+        specifier: 11.2.0
         version: 11.2.0
       '@fastify/static':
-        specifier: ^10.1.5
+        specifier: 10.1.5
         version: 10.1.5
       '@fastify/websocket':
-        specifier: ^11.3.1
+        specifier: 11.3.1
         version: 11.3.1
       drizzle-orm:
         specifier: ^0.45.3
         version: 0.45.3(@electric-sql/pglite@0.5.8)(@types/pg@8.23.1)(pg@8.23.0)
       fastify:
-        specifier: ^5.12.5
+        specifier: 5.12.5
         version: 5.12.5
       pg:
         specifier: ^8.23.0
@@ -300,10 +300,10 @@ importers:
         specifier: 2.56.9
         version: 2.56.9(typescript@6.0.3)(zod@4.6.7)
       ws:
-        specifier: ^8.23.0
-        version: 8.23.1
+        specifier: 8.23.0
+        version: 8.23.0
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -410,7 +410,7 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@types/node':
@@ -490,7 +490,7 @@ importers:
   packages/shared:
     dependencies:
       zod:
-        specifier: ^4.6.7
+        specifier: 4.6.7
         version: 4.6.7
     devDependencies:
       '@openzeppelin/merkle-tree':
@@ -2672,18 +2672,6 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
@@ -4421,8 +4409,6 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.23.0: {}
-
-  ws@8.23.1: {}
 
   xtend@4.0.2: {}
 

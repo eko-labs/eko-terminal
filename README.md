@@ -48,6 +48,20 @@ verdict is block-stamped (`asOfBlock`, `receipt.status: "block_stamped"`) with a
 the canonical verdict and sell-check simulation payload (`apps/edge/src/assess.ts`), rather than relying on an on-chain
 notary registry.
 
+### Robinhood Chain (4663) routed contracts
+
+Full address manifest: [`packages/chain/addresses.4663.yaml`](packages/chain/addresses.4663.yaml).
+
+| Role | Address | Explorer |
+|---|---|---|
+| Uniswap v4 Universal Router | `0x204FAca1764B154221e35c0d20aBb3c525710498` | [Blockscout](https://robinhoodchain.blockscout.com/address/0x204FAca1764B154221e35c0d20aBb3c525710498) |
+| Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` | [Blockscout](https://robinhoodchain.blockscout.com/address/0x000000000022D473030F116dDEE9F6B43aC78BA3) |
+| Uniswap v4 PoolManager | `0x8366a39CC670B4001A1121B8F6A443A643e40951` | [Blockscout](https://robinhoodchain.blockscout.com/address/0x8366a39CC670B4001A1121B8F6A443A643e40951) |
+| Uniswap v4 Quoter | `0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94` | [Blockscout](https://robinhoodchain.blockscout.com/address/0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94) |
+| Pons Factory | `0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e` | [Blockscout](https://robinhoodchain.blockscout.com/address/0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e) |
+| Pons v4 Hook | `0xE5e702641Ea86F4ae6cC3cDaeD2B886f976Be044` | [Blockscout](https://robinhoodchain.blockscout.com/address/0xE5e702641Ea86F4ae6cC3cDaeD2B886f976Be044) |
+| Multicall3 | `0xcA11bde05977b3631167028862bE2a173976CA11` | [Blockscout](https://robinhoodchain.blockscout.com/address/0xcA11bde05977b3631167028862bE2a173976CA11) |
+
 | Path | What is there |
 |---|---|
 | [`apps/edge`](apps/edge) | The live server: chain tracker, SQLite WAL persistence, checks, smart early-buyer indexer, WS deltas, MCP, and API |
