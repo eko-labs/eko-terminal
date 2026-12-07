@@ -26,13 +26,13 @@ other Elysium launchpads); that deployment is paused.
 
 | | |
 |---|---|
-| **Radar** | Live coins ranked by the last hour's trading with real-time WebSocket delta updates (`radar` channel), EKO score (capped at 75 on ≥60% 1h drops), dump-test impact, and `$1,000` simulated exit cost. |
-| **New pairs** | Launches streaming across three columns (New, About to graduate, Graduated) over WebSocket (`pairs` channel) with curve/graduation progress. |
-| **Coin pages** | Live 5m tape pulse, repeat early-buyer signals (`/v2/coins/:address/smart-buyers`), 1-click inline wallet tracking (`+ Track`), chart and trades, interactive **Verify the math** sell check, top holders and bundles, deployer history, and linked devs. |
-| **Scan** | Paste or deep-link (`/scan?address=0x…`) any token address for an immediate block-stamped check and interactive sell-check proof. |
-| **Trading** | Non-custodial wallet trading with customizable ETH/USD presets, Quick Buy, 25%/50%/100% sells, live on-chain unrealized P&L (`/v1/coins/:address/position`), and a 1-click switch to Sell 100% when Danger is flagged on a held coin. Zero terminal fee. |
-| **Agent MCP (`/mcp`)** | Connect Claude Desktop, Cursor, or custom trading bots via the in-app **Agent MCP** modal with copyable configs, live `coin_verdict` / `guarded_quote` tools, and setup packs at `/v1/packs`. |
-| **Scoreboard** | Traps caught and blocked with replayable sell checks, missed honeypots, and factual launch-cohort patterns. |
+| **Radar** | Live coins ranked by the last hour's trading with real-time WebSocket delta updates (`radar` channel), EKO score (capped at 75 on ≥60% 1h drops and 72 below `$50` liquidity), repeat early-buyer badges (`★ N`) + **Smart buyers** filter, short contract addresses, dump-test impact, and `$1,000` simulated exit cost. |
+| **New pairs** | Launches streaming across three columns (New, About to graduate, Graduated) over WebSocket (`pairs` channel) with curve/graduation progress and **Smart buyers** filtering. |
+| **Coin pages** | Live WebSocket coin ticks (`coin:<addr>`) and throttled flow updates (`flow:<addr>`), 5m tape pulse, chart and trades, interactive **Verify the math** sell check, 1-click dithered **Proof Card PNG** export (`1200×630`), and a **Who's in** suite with **Top traders** (`Cashed out` realized vs. `On paper` unrealized P&L, `/v2/coins/:address/top-traders`), **Holder quality** (real `≥ $10` vs. dust vs. never-bought/transferred-in holders + 24-point growth sparkline, `/v2/coins/:address/holder-quality`), **Pre-call check** (wallets that bought before a timestamp and sold after, `/v2/coins/:address/precall`), repeat early buyers (`/v2/coins/:address/smart-buyers`), wallet tags, 1-click `+ Track`, deployer history (`/dev/<address>`), and linked devs. |
+| **Scan** | Paste or deep-link (`/scan?address=0x…`) any token address for an immediate block-stamped check, interactive sell-check proof, and **Pre-call check**. |
+| **Trading** | Non-custodial wallet trading with public walletless guarded quotes (`POST /v1/trade/quote`), customizable ETH/USD presets, Quick Buy, 25%/50%/100% sells, live on-chain unrealized P&L (`/v1/coins/:address/position`), and a 1-click switch to Sell 100% when Danger is flagged on a held coin. Zero terminal fee. |
+| **Agent MCP (`/mcp`)** | Stateless streamable-HTTP MCP server with **12 tools** (`coin_verdict`, `guarded_quote`, `coin_card`, `playbook_match`, `deployer_history`, `new_launches`, `coins`, `watch`, `preflight`, `trade_prepare`, `journal`, `dump_test`), Blockscout explorer & open-rules links, copyable configs in the in-app **Agent MCP** modal, and setup packs at `/v1/packs`. |
+| **Scoreboard** | Traps caught and blocked (`/v1/scoreboard`) with replayable sell checks, missed honeypots, and factual launch-cohort patterns. |
 
 ## How it works
 
@@ -64,7 +64,7 @@ Full address manifest: [`packages/chain/addresses.4663.yaml`](packages/chain/add
 
 | Path | What is there |
 |---|---|
-| [`apps/edge`](apps/edge) | The live server: chain tracker, SQLite WAL persistence, checks, smart early-buyer indexer, WS deltas, MCP, and API |
+| [`apps/edge`](apps/edge) | The live server: chain tracker, SQLite WAL persistence, checks, holder quality, top traders P&L, pre-call check, smart early-buyer indexer, WS deltas, MCP, and API |
 | [`apps/web`](apps/web) | The terminal (React, Vite) |
 | [`apps/landing`](apps/landing) | Marketing landing, `/docs`, and `/whitepaper` |
 | [`packages/chain`](packages/chain) | Chain profiles, launchpad decoders, `eth_call` sell-check simulation, metered RPC client |

@@ -2,12 +2,16 @@
 
 All notable changes to the live EKO deployment (`https://ekoterminal.com`, Robinhood Chain `4663`) are documented in this file.
 
-## 2026-12-06 — Hardening, CSP, Discovery & Audit Parity
+## 2026-12-06 — Trench Analytics, Hardening, CSP & Discovery
 
-- **Security headers:** Added strict `Content-Security-Policy` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin` on HTML responses in `apps/edge/src/server.ts`.
+- **Holder quality (`/v2/coins/:address/holder-quality`):** Added pure on-chain real (`≥ $10`) vs. dust (`< $10`) vs. never-bought/transferred-in holder breakdown and 24-point growth sparkline in the Coin **Who's in** tab (`e02f069`).
+- **Top Traders Realized vs. Paper P&L (`/v2/coins/:address/top-traders`):** Enabled `top_traders` live on Robinhood Chain and added the **Cashed out vs. On paper** summary bar and per-trader realized/unrealized P&L columns (`e02f069`).
+- **Pre-call check (`/v2/coins/:address/precall`):** Added on-chain timestamp scanner on `/scan/:id` and Coin **Who's in** showing wallets that bought before a timestamp and sold after (`e02f069`).
+- **Source & verification discovery:** Exposed public repo, deterministic rules (`packages/playbooks`), score math, `/health`, and `/v1/scoreboard` links in `/v1/config`, MCP `coin_verdict`, and landing metadata (`71327f9`).
+- **Security headers:** Added strict `Content-Security-Policy` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin` on HTML responses in `apps/edge/src/server.ts` (`3a12591`).
 - **MCP & config discovery:** Moved `mcp` and `trading` (including `quoteEndpoint: "/v1/trade/quote"`) near the top of `/v1/config`, promoted `guarded_quote` to position #2 in MCP `tools/list`, and added Robinhood Chain Blockscout explorer/holders links to `coin_verdict` and `guarded_quote` outputs (`dd8baf3`).
 - **Landing live quote preview:** Wired a memoized read-only `POST /v1/trade/quote` simulation into the landing page Harness scene (`dd8baf3`).
-- **Contract invariant & dependency hygiene:** Added `revokeBatch` permanence/verification invariants to `contracts/test/invariant/ReceiptsRegistry.invariant.t.sol`, pinned exact runtime versions for `fastify`, `@fastify/*`, `zod`, and `ws`, and published Robinhood Chain router/spender explorer links in `README.md`.
+- **Contract invariant & dependency hygiene:** Added `revokeBatch` permanence/verification invariants to `contracts/test/invariant/ReceiptsRegistry.invariant.t.sol`, pinned exact runtime versions for `fastify`, `@fastify/*`, `zod`, and `ws`, and published Robinhood Chain router/spender explorer links in `README.md` (`3a12591`).
 
 ## 2026-12-04 — Security Hardening (`audit-2026-12-04-robinhood`, `a2571ae`)
 
