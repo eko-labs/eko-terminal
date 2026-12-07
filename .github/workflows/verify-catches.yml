@@ -1,0 +1,63 @@
+name: Verify Live Catches (RPC)
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/verify-catches.mjs
+      - .github/workflows/verify-catches.yml
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-rpc:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - name: Independently verify recent block-pinned honeypot refusals against Robinhood Chain RPC
+        run: |
+          set -euo pipefail
+          node scripts/verify-catches.mjs --url https://ekoterminal.com --limit 10 --json > verify-report.json
+          node -e '
+            const fs = require("node:fs");
+            const r = JSON.parse(fs.readFileSync("verify-report.json", "utf8"));
+            console.log(`Verified ${r.verified}/${r.checked} block-pinned honeypot refusals directly against ${r.rpcUrl} (chainId ${r.chainId})`);
+            for (const x of r.results) {
+              console.log(`[${x.ok ? "PASS" : "FAIL"}] ${x.coin} block=${x.block} ${x.result} (${x.lossPct ?? "—"}% loss)`);
+            }
+            const lines = [
+              `## Live RPC Catch Verification (${r.verified}/${r.checked} verified)`,
+              ``,
+              `- **Source:** ${r.source}`,
+              `- **RPC:** \`${r.rpcUrl}\` (chainId \`${r.chainId}\`)`,
+              `- **Totals:** **${r.totals?.honeypotsRefused ?? "?"}** honeypots refused · **${r.totals?.honeypotsMissed ?? "?"}** missed`,
+              ``,
+              `| Status | Token | Block | Result | Loss | Explorer |`,
+              `|---|---|---|---|---|---|`,
+              ...r.results.map(x => `| ${x.ok ? "PASS" : "FAIL"} | \`${x.coin}\` | \`${x.block}\` | \`${x.result}\` | ${x.lossPct ?? "—"}% | [Token](${x.explorerToken}) · [Block](${x.explorerBlock}) |`),
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: rpc-catch-verification
+          path: verify-report.json
+          if-no-files-found: warn
+          retention-days: 14

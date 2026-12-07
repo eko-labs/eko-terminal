@@ -6,6 +6,7 @@
   <a href="LICENSE"><img alt="Licence: PolyForm Noncommercial 1.0.0" src="https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-4EB7FA?style=flat-square"></a>
   <a href="#licence"><img alt="Non-commercial use only" src="https://img.shields.io/badge/use-non--commercial%20only-F0445A?style=flat-square"></a>
   <a href="https://ekoterminal.com"><img alt="Live at ekoterminal.com" src="https://img.shields.io/badge/live-ekoterminal.com-19D99F?style=flat-square"></a>
+  <a href="https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml"><img alt="Live RPC Catch Verification" src="https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml/badge.svg"></a>
   <img alt="Chain: Robinhood Chain" src="https://img.shields.io/badge/chain-Robinhood%20Chain%20(4663)-0C1A2B?style=flat-square">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-2F95FF?style=flat-square&logo=typescript&logoColor=white">
   <img alt="Node 22.12 or newer" src="https://img.shields.io/badge/node-%E2%89%A522.12-6F8499?style=flat-square&logo=node.js&logoColor=white">
