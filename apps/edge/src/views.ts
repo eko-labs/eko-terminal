@@ -278,6 +278,7 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
   chain: ChainProfile = ELYSIUM_PROFILE): PublicConfig {
   // With accounts open, Mission Control's approvals are served; other features are on when EKO_FLAGS names them (flags.ts).
   const on = new Set<string>([...(features.accounts ? ['approvals'] : []), ...(features.flags ?? [])]);
+  const explorerBase = chain.explorerUrl.replace(/\/$/, '');
   return {
     chain: { key: chain.key, id: chain.id, name: chain.name, native: chain.native, explorerUrl: chain.explorerUrl, publicRpcUrl: chain.publicRpc },
     phase: 'launch_week',
@@ -290,10 +291,15 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
       proofEndpoint: '/v1/proof',
       honeypotsRefusedEndpoint: '/v1/scoreboard?kind=honeypots_refused',
       replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
+      ciVerification: 'https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml',
     },
     ...(features.mcp ? { mcp: features.mcp } : {}),
     // Wallet trading when enabled (no fee); no receipts contract, burn or dev wallet.
-    trading: trading ? { liveEnabled: true, maxTradeUsd: trading.maxTradeUsd, routers: [...trading.routers], spenders: [...trading.spenders], permit2: trading.permit2, quoteEndpoint: '/v1/trade/quote' }
+    trading: trading ? {
+      liveEnabled: true, maxTradeUsd: trading.maxTradeUsd, routers: [...trading.routers], spenders: [...trading.spenders], permit2: trading.permit2,
+      ...(trading.routers[0] ? { explorer: { router: `${explorerBase}/address/${trading.routers[0]}`, permit2: `${explorerBase}/address/${trading.permit2}` } } : {}),
+      quoteEndpoint: '/v1/trade/quote',
+    }
       : { liveEnabled: false, maxTradeUsd: 0, routers: [], spenders: [] },
     flags: Object.fromEntries(FlagNameSchema.options.map(f => [f, on.has(f)])) as PublicConfig['flags'],
     tiers: (['listener', 'reader', 'oracle', 'source'] as const).map(tier => ({ tier, minBalance: null, feeBps: 0,

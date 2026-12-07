@@ -249,6 +249,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         rulesSource: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks',
         scoreMathSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
         replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
+        ciVerification: 'https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml',
         replayCommand: 'node scripts/verify-catches.mjs',
       },
       recentRefusals,

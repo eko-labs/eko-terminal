@@ -54,6 +54,8 @@ export const PublicConfigSchema = z.object({
     spenders: z.array(AddressSchema),
     /** Permit2, when a listed router settles through it (Uniswap v4 sells): the target of the Permit2 approval step. */
     permit2: AddressSchema.optional(),
+    /** Direct block-explorer links for the configured router and Permit2 contracts. */
+    explorer: z.object({ router: z.string(), permit2: z.string() }).optional(),
     /** Public walletless guarded-quote & honeypot-simulation endpoint when live trading is enabled. */
     quoteEndpoint: z.string().optional(),
   }),
@@ -98,6 +100,7 @@ export const PublicConfigSchema = z.object({
     proofEndpoint: z.string().optional(),
     honeypotsRefusedEndpoint: z.string().optional(),
     replayScript: z.string().optional(),
+    ciVerification: z.string().optional(),
   }).optional(),
 });
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;

@@ -302,7 +302,7 @@ function MobileHero() {
             lines={[
               pick({
                 elysium: 'A trench terminal for Elysium. Every new Montra launch, checked for scam playbooks.',
-                robinhood: 'A trench terminal for Robinhood Chain. Every new Pons, Pangea and long.xyz coin, scanned for scam playbooks.',
+                robinhood: 'A trench terminal for Robinhood Chain. Live risk verdicts, simulated exit checks, guarded quotes and a 12-tool MCP for every Pons, Pangea and long.xyz coin.',
               }),
             ]}
             isInView={true}
@@ -538,10 +538,9 @@ export default function Hero() {
           as="p"
           lines={[
             ...pick({
-              elysium: ['A trench terminal for Elysium.', 'Every new Montra launch,'],
-              robinhood: ['A trench terminal for Robinhood Chain.', 'Every new Pons, Pangea and long.xyz coin,'],
+              elysium: ['A trench terminal for Elysium.', 'Every new Montra launch,', 'checked for scam playbooks.'],
+              robinhood: ['A trench terminal for Robinhood Chain.', 'Live risk verdicts, exit checks & MCP', 'for every Pons, Pangea & long.xyz coin.'],
             }),
-            'scanned for scam playbooks.',
           ]}
           isInView={true}
           lineClassName="whitespace-nowrap"
