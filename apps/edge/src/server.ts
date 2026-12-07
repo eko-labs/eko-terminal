@@ -17,7 +17,7 @@ import type { AlertInbox } from './alerts.js';
 import type { Historian } from './historian.js';
 import type { FunderTracer } from './funders.js';
 import { registerMemoryRoutes } from './memory-routes.js';
-import { registerAccountRoutes, type AccountStore } from './accounts.js';
+import { limiter, registerAccountRoutes, type AccountStore } from './accounts.js';
 import { budgetedRpc, registerTradeRoutes, type Trading } from './trade.js';
 import { AgentStore, registerAgentRoutes } from './agents.js';
 import { COINS_POOL, registerMcp } from './mcp.js';
@@ -29,6 +29,8 @@ import { RelayBusy, relayFromRpc, type RelayClient } from './relay.js';
 import { registerSecurityTxt } from './security-txt.js';
 import { rankCoins } from './rank.js';
 import { positions as positionsOf } from './positions.js';
+import { holderQuality, type HolderQuality } from './holder-quality.js';
+import { DEFAULT_WINDOW_MIN, MAX_WINDOW_MIN, MIN_WINDOW_MIN, preCallReport, type PreCallReport } from './precall.js';
 
 const fail = (reply: FastifyReply, status: number, error: ErrorCode, message: string) => reply.code(status).send({ error, message });
 const LIMIT = 100, SEARCH_LIMIT = 8;
@@ -331,6 +333,9 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   type CandlesBody = { tf: Timeframe; bars: Bar[]; asOfBlock: number; firstTradeTs: number | null; lastTradeTs: number | null; unavailable?: string[] };
   const candlesCache = new WeakMap<CoinState, Map<string, CandlesBody>>();
   const flowCache = new WeakMap<CoinState, Map<string, Flow>>();
+  const holderQualityCache = new WeakMap<CoinState, { key: string; value: HolderQuality }>();
+  const preCallCache = new WeakMap<CoinState, Map<string, PreCallReport>>();
+  const analyticsLimit = limiter(120, 60_000);
   const coinCacheGet = <V>(store: WeakMap<CoinState, Map<string, V>>, coin: CoinState, key: string): V | undefined => {
     const m = store.get(coin);
     if (!m) return undefined;
@@ -402,6 +407,53 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
       sells: pos?.sells ?? 0,
       nativeUsd: ctx.hypeUsd,
     };
+  });
+  app.get<{ Params: { address: string } }>('/v2/coins/:address/holder-quality', async (req, reply) => {
+    if (!analyticsLimit(req.ip)) return fail(reply, 429, 'rate_limited', 'Too many requests; slow down.');
+    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const ctx = edge.ctx();
+    const key = `${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}:${Math.floor(ctx.nowSec / 30)}`;
+    const hit = holderQualityCache.get(coin);
+    if (hit?.key === key) return hit.value.asOfBlock === ctx.head ? hit.value : { ...hit.value, asOfBlock: ctx.head };
+    const excluded = edge.chain.excluded(coin);
+    const book = positionsOf(coin, { excluded });
+    const value = holderQuality(coin, book, { excluded, nativeUsd: ctx.hypeUsd, asOfBlock: ctx.head, nowSec: ctx.nowSec });
+    holderQualityCache.set(coin, { key, value });
+    return value;
+  });
+  app.get<{ Params: { address: string }; Querystring: { at?: string; windowMin?: string } }>('/v2/coins/:address/precall', async (req, reply) => {
+    if (!analyticsLimit(req.ip)) return fail(reply, 429, 'rate_limited', 'Too many requests; slow down.');
+    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const ctx = edge.ctx();
+    const rawAt = req.query.at;
+    const rawWin = req.query.windowMin;
+    if (Array.isArray(rawAt) || Array.isArray(rawWin)) return fail(reply, 400, 'bad_request', 'at and windowMin must be single integers.');
+    const callTs = rawAt === undefined ? ctx.nowSec - DEFAULT_WINDOW_MIN * 60 : Number(rawAt);
+    const windowMin = rawWin === undefined ? DEFAULT_WINDOW_MIN : Number(rawWin);
+    if (!Number.isInteger(callTs) || callTs < 1_577_836_800 || callTs > ctx.nowSec + 300) {
+      return fail(reply, 400, 'bad_request', 'at must be a valid Unix timestamp in seconds.');
+    }
+    if (!Number.isInteger(windowMin) || windowMin < MIN_WINDOW_MIN || windowMin > MAX_WINDOW_MIN) {
+      return fail(reply, 400, 'bad_request', `windowMin must be a whole number from ${MIN_WINDOW_MIN} to ${MAX_WINDOW_MIN}.`);
+    }
+    const cacheKey = `${callTs}:${windowMin}:${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}`;
+    const hit = coinCacheGet(preCallCache, coin, cacheKey);
+    if (hit) return hit.asOfBlock === ctx.head ? hit : { ...hit, asOfBlock: ctx.head };
+    const excluded = edge.chain.excluded(coin);
+    const value = preCallReport(coin, {
+      callTs,
+      windowMin,
+      excluded,
+      sniperBlocks: chain.sniperBlocks,
+      bundle: chain.playbooks.bundle_dump,
+      ...(edge.chain.publicRouters ? { publicRouters: edge.chain.publicRouters } : {}),
+      native: chain.native,
+      nativeUsd: ctx.hypeUsd,
+      asOfBlock: ctx.head,
+      nowSec: ctx.nowSec,
+    });
+    coinCacheSet(preCallCache, coin, cacheKey, value);
+    return value;
   });
 
   if (opts.store) registerMemoryRoutes(app, edge, { store: opts.store, ...(opts.historian ? { historian: opts.historian } : {}), ...(opts.funders ? { funders: opts.funders } : {}) });

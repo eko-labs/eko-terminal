@@ -430,3 +430,31 @@ describe('6. HTML responses carry strict CSP and security headers', () => {
     }
   });
 });
+
+describe('7. Holder quality and pre-call analytics routes validate inputs and rate-limit per IP', () => {
+  it('serves /v2/coins/:address/holder-quality and /precall, rejects bad params, and rate-limits at 120/min/IP', async () => {
+    const T0 = 1_800_000_000;
+    const { app, tracker } = makeServer({}, () => (T0 + 3600) * 1000);
+    const coin = makeCoin(77, 'PRE', { ts: T0 });
+    tracker.coins.set(coin.token.toLowerCase(), coin);
+
+    const hq = await app.inject({ url: `/v2/coins/${coin.token}/holder-quality`, remoteAddress: '10.9.0.1' });
+    expect(hq.statusCode).toBe(200);
+    expect(hq.json()).toMatchObject({ version: 2, coin: coin.token, totalHolders: 0, realHolders: 0 });
+
+    const pc = await app.inject({ url: `/v2/coins/${coin.token}/precall?at=${T0 + 1800}&windowMin=15`, remoteAddress: '10.9.0.1' });
+    expect(pc.statusCode).toBe(200);
+    expect(pc.json()).toMatchObject({ version: 2, coin: coin.token, callTs: T0 + 1800, windowMin: 15, preBuyers: 0 });
+
+    expect((await app.inject({ url: `/v2/coins/${coin.token}/precall?at=abc`, remoteAddress: '10.9.0.1' })).statusCode).toBe(400);
+    expect((await app.inject({ url: `/v2/coins/${coin.token}/precall?at=${T0 + 1800}&windowMin=999`, remoteAddress: '10.9.0.1' })).statusCode).toBe(400);
+    expect((await app.inject({ url: `/v2/coins/${A(9999)}/holder-quality`, remoteAddress: '10.9.0.1' })).statusCode).toBe(404);
+
+    // Exhaust 120/min per-IP analytics limiter on a dedicated IP.
+    for (let i = 0; i < 120; i++) {
+      expect((await app.inject({ url: `/v2/coins/${coin.token}/holder-quality`, remoteAddress: '10.9.0.2' })).statusCode).toBe(200);
+    }
+    expect((await app.inject({ url: `/v2/coins/${coin.token}/holder-quality`, remoteAddress: '10.9.0.2' })).statusCode).toBe(429);
+    expect((await app.inject({ url: `/v2/coins/${coin.token}/holder-quality`, remoteAddress: '10.9.0.3' })).statusCode).toBe(200);
+  });
+});

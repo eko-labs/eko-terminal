@@ -16,6 +16,7 @@ import { GuardCard } from '../terminal/GuardCard';
 import { FlowBar } from '../terminal/FlowBar';
 import { exitText } from '../terminal/radarModel';
 import { ScanInput } from './ScanInput';
+import { PreCallPanel } from './PreCallPanel';
 import { pollScan, shareLinks, submissionFor, submitScan, takeScanTiming, type ScanView } from './scanModel';
 import './scan.css';
 import '../terminal/coin.css';
@@ -72,6 +73,7 @@ export function ScanResultCard({ result }: { result: Result }) {
       {!!Object.values(card.meta ?? {}).some(section => section.unavailable || section.missing?.length) && <p className="scan-gaps">{missingChecks(card.verdict.evaluatedPlaybooks, card.meta)}</p>}
       {card.verdict.receipt.status !== 'block_stamped' && !card.verdict.receipt.id.startsWith('pending:') && <Link onClick={() => useOnboarding.getState().markStep('open_evidence')} className="btn" to={`/receipt/${encodeURIComponent(card.verdict.receipt.id)}`}>{C.receipt}</Link>}</>}
     {guard && <><div data-tour="verdict"><GuardCompact verdict={{ version: 2, assessment: guard.verdict }} /></div><GuardCard card={guard} /></>}
+    {address && (card || guard) && <section className="panel scan-costs"><h2>Pre-call check</h2><PreCallPanel coin={address} /></section>}
     {!card && !guard && <p role="status">{C.unavailable}</p>}
     <AnalysisPolicyNotice /></div>;
 }

@@ -204,7 +204,7 @@ function build(c: CoinState, opts: PositionOptions): Positions {
  * zero). Tokens from the launchpad's own contracts (a graduation paying its fee recipient) or any other protocol address
  * are neither, so they count as a transfer.
  */
-function swapLegs(flows: CoinState['flows'], pools: ReadonlySet<string>, nets: ReadonlyMap<string, bigint>) {
+export function swapLegs(flows: CoinState['flows'], pools: ReadonlySet<string>, nets: ReadonlyMap<string, bigint>) {
   const through = new Set([...nets].filter(([, v]) => v === 0n).map(([w]) => w));
   const fromPool = new Set(pools), toPool = new Set(pools);
   for (let grew = true; grew;) {

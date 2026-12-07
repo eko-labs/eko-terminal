@@ -43,6 +43,8 @@ import { coinElsewhere, coinExplorer } from '../../lib/coinLinks';
 import { CoinDetailScope, CoinSlotScope, TabSections, ToolRow, sectionAnchor, useTabSections } from '../../components/coinSlots';
 import { CoinGlance } from './CoinGlance';
 import { CoinPulse } from './CoinPulse';
+import { HolderQualityPanel } from './HolderQualityPanel';
+import { PreCallPanel } from '../scan/PreCallPanel';
 import type { CoinDetailTab } from '../../features';
 import './radar.css';
 import './coin.css';
@@ -58,8 +60,8 @@ function CoinPage({address}:{address:string}){
  useEffect(()=>{if(!phone||!sheetRef.current)return;const measure=()=>{const el=sheetRef.current;if(el)setSheetHeight(el.getBoundingClientRect().height);};measure();const observer=new ResizeObserver(measure);observer.observe(sheetRef.current);return()=>observer.disconnect();},[phone,sheet]);
  const {card,verdict,bars,markers}=data;
  const guardData=useGuardCoin(address);
- // Detail tabs features fill (features.ts CoinSlots.section): shown only when something fills them.
- const whosIn=useTabSections("Who's in").length>0,odds=useTabSections('Odds').length>0;
+ // Detail tabs features fill (features.ts CoinSlots.section): Who's in is always shown for holder quality & pre-call checks.
+ const odds=useTabSections('Odds').length>0;
  const detail=useMemo(()=>({open:(name:CoinDetailTab,section?:string)=>{setTab(name);if(section)requestAnimationFrame(()=>requestAnimationFrame(()=>{const el=document.getElementById(section)??document.getElementById(sectionAnchor(section));el?.scrollIntoView({block:'start',behavior:'smooth'});(el as HTMLElement|null)?.focus({preventScroll:true});}));}}),[]);
  const antiSnipeEndsAt=useMemo(()=>antiSnipeDeadline(card,guardData.card,serverNow()),[card,guardData.card]);
  const identity=card?.identity??guardData.card?.identity??knownCoinIdentity(address);
@@ -83,7 +85,7 @@ function CoinPage({address}:{address:string}){
 
  if(data.unknown&&!card&&!verdict&&!guardData.card&&!guardData.assessment)return <div className="shell-page coin-page"><div className="empty"><h1>{NOT_INDEXED}</h1><p>{data.error || CARD_WAIT}</p><button className="btn" onClick={()=>data.retry()}>Check again</button></div><AnalysisPolicyNotice /></div>;
  const top=verdict?.playbooks.find(p=>p.level==='danger')??verdict?.playbooks.find(p=>p.level==='monitor');
- const featureTabs=[...(whosIn?["Who's in"]:[]),...(odds?['Odds']:[])];
+ const featureTabs=["Who's in",...(odds?['Odds']:[])];
  const tabs=['Overview',...featureTabs,'Flow','Trades'];
  // The EKO score, the card's when it has loaded (the same function as the row's, so they agree): none while pending.
  const score=verdict?.level==='pending'?undefined:card?.ekoScore??row?.ekoScore;
@@ -145,7 +147,7 @@ function CoinPage({address}:{address:string}){
    {score&&<CoinScorePanel score={score}/>}
    <div className="coin-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} label="Coin details" id="coin-details"/></div>
    {activeValues.map((name,i)=><TabPanel key={name} id="coin-details" index={i} active={tab===name}>{name==='Overview'?<>{!!delay&&<span className="tag">Delayed ~{delay} s</span>}<TabSections tab="Overview" part="lead"/>{guardData.card?<>{verdict&&!primaryGuard&&<CoinVerdict verdict={verdict} identity={card?.identity} activity={verdictActivity??undefined} meta={card?.meta} evidenceOpen={evidence}/>}<GuardCard card={guardData.card} assessment={guardData.assessment??undefined} evidenceOpen={evidence}/></>:guardData.assessment?<GuardAssessment guard={guardData.assessment} evidenceOpen={evidence}/>:card&&verdict?<CoinOverview card={card} verdict={verdict} flows={data.flows} evidenceOpen={evidence} ownToken={ownToken} launchBurn={!!launch} ageSec={data.ageSec}/>:verdict?<CoinVerdict verdict={verdict} identity={card?.identity} activity={verdictActivity??undefined} meta={card?.meta} evidenceOpen={evidence}/>:<LedWait className="coin-card-skel" label="Loading coin card" size={24}/>}<TabSections tab="Overview" part="rest"/></>
-    :name==="Who's in"?<TabSections tab="Who's in"/>
+    :name==="Who's in"?<><TabSections tab="Who's in"/><section className="panel coin-section"><div className="panel-head coin-section-head"><h3>Holder quality</h3><span className="coin-section-sub">Real vs. dust &amp; airdropped holders</span></div><div className="panel-body"><HolderQualityPanel coin={address}/></div></section><section className="panel coin-section"><div className="panel-head coin-section-head"><h3>Pre-call check</h3><span className="coin-section-sub">Who loaded before a timestamp and sold after</span></div><div className="panel-body"><PreCallPanel coin={address}/></div></section></>
     :name==='Odds'?<TabSections tab="Odds"/>
     :name==='Flow'?<CoinFlowTab flows={data.flows} markers={markers} labelsUnavailable={labelsOff} nowSec={nowSec}/>
     :<CoinTrades markers={markers} flows={data.flows} labelsUnavailable={labelsOff}/>}</TabPanel>)}

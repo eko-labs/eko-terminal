@@ -1,0 +1,42 @@
+/* Top traders (flag top_traders): a section in the coin page's "Who's in" tab. Type roles from styles/tokens.css only; readable at 360px. */
+.tt{display:flex;flex-direction:column;gap:10px;min-width:0}
+.tt-lead{margin:0;font:var(--type-body);color:var(--ink)}
+.tt-note{margin:0;font:var(--type-meta);color:var(--muted);max-width:80ch}
+.tt-skel{height:120px}
+.tt-split{display:flex;flex-direction:column;gap:8px;padding:10px 12px;background:var(--plate);border:1px solid var(--rule);border-radius:var(--r2)}
+.tt-split-stats{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px}
+.tt-split-pair{display:flex;flex-wrap:wrap;gap:8px 20px}
+.tt-split-item{display:flex;flex-direction:column;gap:2px}
+.tt-split-k{display:inline-flex;align-items:center;gap:6px;font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--faint)}
+.tt-split-v{font:var(--type-stat-inline);letter-spacing:var(--type-stat-inline-ls);color:var(--ink)}
+.tt-split-meta{font:var(--type-meta);color:var(--muted)}
+.tt-dot{width:6px;height:6px;border-radius:999px;flex:0 0 auto}
+.tt-dot-cashed{background:var(--up)}
+.tt-dot-paper{background:var(--down)}
+.tt-bar{display:flex;gap:2px;height:4px;border-radius:999px;overflow:hidden;background:var(--off)}
+.tt-bar-cashed{background:var(--up);min-width:2px}
+.tt-bar-paper{background:var(--down);flex:1;min-width:2px}
+.tt-table{display:flex;flex-direction:column;font-size:13px;overflow-x:auto}
+.tt-row{display:grid;grid-template-columns:minmax(136px,1.5fr) minmax(66px,auto) minmax(74px,auto) minmax(68px,auto) minmax(60px,auto) minmax(94px,1fr) minmax(66px,auto) minmax(94px,auto) 76px;align-items:center;gap:6px 10px;padding:9px 0;border-top:1px solid var(--rule)}
+.tt-row:first-child{border-top:0}
+.tt-head{padding:0 0 8px;font:var(--type-label);letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--faint)}
+.tt-head span{white-space:nowrap}
+.tt-row .r{text-align:right}
+.tt-who{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.tt-rank{min-width:1.4em;color:var(--faint)}
+.tt-role{padding:1px 6px;border:1px solid var(--rule2);border-radius:999px;font:var(--type-meta);color:var(--ink2);white-space:nowrap}
+.tt-dev{border-color:var(--accent);color:var(--accent)}
+.tt-profit.up,.tt-pnl.up,.tt-split-v.up{color:var(--up)}
+.tt-profit.down,.tt-pnl.down,.tt-split-v.down{color:var(--danger)}
+.tt-first{color:var(--ink2)}
+.tt-act{display:flex;justify-content:flex-end}
+.tt-more{align-self:flex-start}
+@media(max-width:720px){
+  .tt-head{display:none}
+  .tt-table{overflow-x:visible}
+  .tt-row{grid-template-columns:1fr 1fr;gap:4px 12px;padding:10px 0}
+  .tt-who{grid-column:1/-1}
+  .tt-row .r{text-align:left}
+  .tt-row [data-label]::before{content:attr(data-label) " ";color:var(--faint);font:var(--type-meta)}
+  .tt-act{grid-column:1/-1;justify-content:flex-start}
+}
