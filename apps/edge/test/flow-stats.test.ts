@@ -112,6 +112,30 @@ describe('radar trading windows', () => {
     c.trades[1].priceHype = 3;
     expect(RadarRowSchema.parse(radarRow(c, undefined, ctx, 1))).toMatchObject({
       volume24hUsd: 3 * ETH_USD, trades24h: 2, change24hPct: -25,
+      volumeBaselineUsd: 2 * ETH_USD,
     });
+  });
+
+  it('emits volumeBaselineUsd on radar and pair rows when at least an hour of earlier trading exists', () => {
+    // >= 24h old: 23 prior hours averaged
+    const mature = coin({ ts: NOW - 48 * 3600 });
+    trade(mature, null, 'buy', 23, 7_200);
+    trade(mature, null, 'buy', 4, 60);
+    expect(RadarRowSchema.parse(radarRow(mature, undefined, ctx, 1)).volumeBaselineUsd).toBeCloseTo(ETH_USD, 6);
+    expect(PairRowSchema.parse(pairRow(mature, undefined, ctx)).volumeBaselineUsd).toBeCloseTo(ETH_USD, 6);
+
+    // Dormant coin >= 2h old with zero earlier trades gets baseline 0
+    const dormant = coin({ ts: NOW - 10 * 3600 });
+    trade(dormant, null, 'buy', 1, 60);
+    expect(RadarRowSchema.parse(radarRow(dormant, undefined, ctx, 1)).volumeBaselineUsd).toBe(0);
+
+    // Coin < 2h old has under 1h of prior trading: baseline omitted (truly new coin)
+    const fresh = coin({ ts: NOW - 3_600 });
+    trade(fresh, null, 'buy', 1, 60);
+    expect(RadarRowSchema.parse(radarRow(fresh, undefined, ctx, 1)).volumeBaselineUsd).toBeUndefined();
+    expect(PairRowSchema.parse(pairRow(fresh, undefined, ctx)).volumeBaselineUsd).toBeUndefined();
+
+    // No ETH price: baseline omitted
+    expect(radarRow(mature, undefined, { ...ctx, hypeUsd: null }, 1).volumeBaselineUsd).toBeUndefined();
   });
 });

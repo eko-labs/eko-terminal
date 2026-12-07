@@ -173,12 +173,19 @@ export function flowView(c: CoinState, ctx: ViewContext, window: FlowWindow, exc
     flags: flow.activity ? ['activity_measured', 'wallet_labels_unavailable'] : ['wallet_labels_unavailable'] } };
 }
 
+/** Average hourly USD volume over up to 23 earlier hours; omitted under an hour of earlier trading or without USD volume. */
+function volumeBaseline(c: CoinState, ctx: ViewContext): { volumeBaselineUsd?: number } {
+  if (!ctx.hypeUsd || !inNative(c)) return {};
+  const { baseline } = hourFlow(c, ctx.nowSec);
+  return baseline !== undefined ? { volumeBaselineUsd: usd(baseline, ctx) } : {};
+}
+
 export function radarRow(c: CoinState, a: Assessment | undefined, ctx: ViewContext, rank: number): RadarRow {
   const h = hourStats(c, ctx.nowSec);
   const dayStart = ctx.nowSec - WINDOW_SEC['24h'];
   const day = tradeStats(c, dayStart);
   return { ...coinSummary(c, a, ctx), rank, flow: flowOf(c, ctx), exitCost1kPct: exitCost(a) ?? 0, spark8h: spark(c.trades, ctx.nowSec).map(p => p * (ctx.hypeUsd ?? 0)),
-    volume1hUsd: usd(h.volumeHype, ctx), trades1h: h.trades,
+    volume1hUsd: usd(h.volumeHype, ctx), trades1h: h.trades, ...volumeBaseline(c, ctx),
     volume24hUsd: usd(day.volumeHype, ctx), change24hPct: changePct(c.trades, dayStart), trades24h: day.trades };
 }
 
@@ -189,7 +196,7 @@ export function pairRow(c: CoinState, a: Assessment | undefined, ctx: ViewContex
     column: pairColumn(c, ctx), buyers: partial(a) ? 0 : a?.stats.buyers ?? 0, exitCost100Pct: exitCost(a) ?? 0, flow: flowOf(c, ctx),
     ...(a?.antiSnipe ? { antiSnipe: a.antiSnipe } : {}), verdictPending: levelOf(a) === 'pending',
     ...(a && !partial(a) ? { top10Pct: pct(a.stats.holders.top10Share), devPct: pct(a.stats.dev.heldShare), earlyHeldPct: pct(earlyHeld(a)) } : {}),
-    spark8h: spark(c.trades, ctx.nowSec).map(p => p * (ctx.hypeUsd ?? 0)), volume1hUsd: usd(h.volumeHype, ctx), trades1h: h.trades };
+    spark8h: spark(c.trades, ctx.nowSec).map(p => p * (ctx.hypeUsd ?? 0)), volume1hUsd: usd(h.volumeHype, ctx), trades1h: h.trades, ...volumeBaseline(c, ctx) };
 }
 
 /** Graduation progress in basis points, or null when it cannot be measured (graduation.ts). */
