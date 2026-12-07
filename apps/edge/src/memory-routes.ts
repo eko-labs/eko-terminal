@@ -48,6 +48,9 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     const a = edge.assessment(token);
     return !a || a.verdict.level === 'danger';
   };
+  const countLiveHoneypots = (extraSql = '') =>
+    store.query<{ token: string }>(`SELECT token FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%' ${extraSql}`)
+      .filter(r => liveHoneypotConsistent(r.token)).length;
 
   app.get('/v1/memory', async () => ({
     launches: store.query<{ n: number }>('SELECT count(*) AS n FROM launches')[0]!.n,
@@ -101,8 +104,8 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
   app.get<{ Querystring: { kind?: string; cursor?: string } }>('/v1/scoreboard', async (req) => {
     const kind = req.query.kind ?? 'calls', before = Number(req.query.cursor ?? Number.MAX_SAFE_INTEGER) || Number.MAX_SAFE_INTEGER;
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
-    const refused = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
-    const missed = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND first_level IN ('clear','info','monitor') AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const refused = countLiveHoneypots();
+    const missed = countLiveHoneypots(`AND first_level IN ('clear','info','monitor')`);
     const through = new Date().toISOString(), observed = { status: 'observed' as const, ...(since ? { since: iso(since)! } : {}), through };
     const page = 50;
     let rows: ScoreboardRow[] = [], cursor: string | null = null;
@@ -161,8 +164,8 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
     const launchesTracked = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches`)[0]!.n;
     const tradedLaunches = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE swaps >= 2`)[0]!.n;
-    const honeypotsRefused = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
-    const honeypotsMissed = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND first_level IN ('clear','info','monitor') AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const honeypotsRefused = countLiveHoneypots();
+    const honeypotsMissed = countLiveHoneypots(`AND first_level IN ('clear','info','monitor')`);
     const dangerFlagsTotal = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger'`)[0]!.n;
     const grades = store.query<{ clearHits: number; clearMisses: number; dangerHits: number; dangerMisses: number }>(`
       SELECT

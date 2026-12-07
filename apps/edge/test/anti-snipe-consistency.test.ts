@@ -11,7 +11,7 @@ import { LONGXYZ_SNIPE_SEC, PONS_SNIPE_BUFFER_SEC, PONS_SNIPE_SEC, robinhoodChai
 import { HistoryStore } from '../src/history.js';
 import { HypeUsd } from '../src/hype.js';
 import { buildServer } from '../src/server.js';
-import { Edge, refusalOf } from '../src/service.js';
+import { Edge, earlyEnded, refusalOf } from '../src/service.js';
 import { Tracker, type CoinState, type Rpc } from '../src/tracker.js';
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address;
@@ -211,6 +211,54 @@ describe('anti-snipe probe race & honeypot consistency', () => {
     expect(proof.recentRefusals.map((r: { coin: string }) => r.coin)).toEqual([A(3)]);
     expect(proof.recentDangerCatches.map((r: { coin: string }) => r.coin).sort()).toEqual([A(2), A(3)].sort());
 
+    await app.close();
+    store.close();
+  });
+
+  it('triggers re-probe via earlyEnded even when server clock skewed past earlyUntil while on-chain pons.antiSnipe was active', () => {
+    const skewedProbe = {
+      block: 1005,
+      at: new Date((T0 + 6) * 1000).toISOString(), // server clock ahead of earlyUntil (T0 + 5)
+      name: 'Skew',
+      symbol: 'SKW',
+      key: null,
+      config: null,
+      currentBuyFeePips: null,
+      probe: snipeFailProbe,
+      probeUsd: 1000,
+      tips: {},
+      earlyUntil: T0 + PONS_SNIPE_SEC + PONS_SNIPE_BUFFER_SEC,
+      pons: { antiSnipe: { taxPct: 99, endsInSec: 2 } },
+    } as unknown as Probed;
+    expect(probeCapturedInEarlyWindow(skewedProbe)).toBe(true);
+    // Not ready immediately at p.at + 1s (still inside endsInSec + 2s buffer).
+    expect(earlyEnded(skewedProbe, (T0 + 7) * 1000)).toBe(false);
+    // Triggers re-probe right after endsInSec + 2s (p.at + 4s = T0 + 10s), never stranded for 10 min.
+    expect(earlyEnded(skewedProbe, (T0 + 10) * 1000)).toBe(true);
+  });
+
+  it('keeps scoreboard and /v1/proof counters identical to rows when a live coin clears honeypot while staying Danger for another rule', async () => {
+    const store = new HistoryStore(':memory:');
+    store.recordLaunch({ token: A(5), launchpad: 'unbranded', deployer: A(99), poolId: `0x${'22'.repeat(32)}` as Hex, createdBlock: 1000, createdTs: T0, tx: null, name: 'Mut', symbol: 'MUT', supply: '1000' });
+    store.recordVerdict(A(5), 'danger', [{ id: 'honeypot', level: 'danger' }, { id: 'fake_mcap', level: 'danger' }], T0 + 30, 'live', {
+      method: 'sell-check-1', routeId: `uniswap_v4:0x${'22'.repeat(32)}`, block: '1200', sizeWei: '500000000000000000',
+      status: 'sell_failed', reason: 'sell_reverted', spentWei: '500000000000000000', returnedWei: '0', exitCostPct: 100, revert: '0x08c379a0',
+    });
+    const tracker = new Tracker(idleRpc, rhChain);
+    const edge = new Edge(tracker, idleRpc, rhChain, new HypeUsd(async () => new Response('{}')));
+    // Simulate live assessment where honeypot cleared (sellable now) while fake_mcap keeps level='danger'.
+    const origAssessment = edge.assessment.bind(edge);
+    edge.assessment = (token: string) => token.toLowerCase() === A(5).toLowerCase()
+      ? ({ verdict: { level: 'danger', playbooks: [{ id: 'fake_mcap', level: 'danger' }] }, block: 1300 } as never)
+      : origAssessment(token);
+
+    const app = buildServer(edge, { store });
+    const sb = ScoreboardResponseSchema.parse((await app.inject({ url: '/v1/scoreboard?kind=honeypots_refused' })).json());
+    expect(sb.rows).toHaveLength(0);
+    expect(sb.counters.refused).toBe(0);
+    const proof = (await app.inject({ url: '/v1/proof' })).json();
+    expect(proof.totals.honeypotsRefused).toBe(0);
+    expect(proof.recentRefusals).toHaveLength(0);
     await app.close();
     store.close();
   });

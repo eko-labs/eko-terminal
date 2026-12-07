@@ -1,5 +1,5 @@
 import type { ElysiumRegistry } from '@eko/chain';
-import { judge, readNames, sellCheckOutstanding, type Assessment, type Probed } from './assess.js';
+import { judge, probeCapturedInEarlyWindow, readNames, sellCheckOutstanding, type Assessment, type Probed } from './assess.js';
 import { chainOf } from './chains/elysium/index.js';
 import type { ChainAdapter } from './chains/types.js';
 import type { NativeUsd } from './hype.js';
@@ -29,9 +29,13 @@ export interface EdgeOptions {
 }
 
 /** A probe taken inside an early-buy window (Montra, taxlaunch, Pons, long.xyz) whose window has since ended. */
-const earlyEnded = (p: Probed, nowMs: number) => {
+export const earlyEnded = (p: Probed, nowMs: number) => {
+  if (!probeCapturedInEarlyWindow(p as Probed & { pons?: { antiSnipe: unknown } | null })) return false;
   const until = p.config?.earlyBuyFeeUntil ?? p.earlyUntil;
-  return until !== undefined && until > Date.parse(p.at) / 1000 && until <= nowMs / 1000;
+  const ponsAntiSnipe = (p as { pons?: { antiSnipe?: { endsInSec?: number } | null } }).pons?.antiSnipe;
+  const ponsUntil = ponsAntiSnipe ? Date.parse(p.at) / 1000 + Math.max(1, ponsAntiSnipe.endsInSec ?? 0) + 2 : undefined;
+  const effectiveUntil = until !== undefined && ponsUntil !== undefined ? Math.max(until, ponsUntil) : (until ?? ponsUntil);
+  return effectiveUntil !== undefined && effectiveUntil <= nowMs / 1000;
 };
 
 /** When a live coin is measured: features at five minutes and an hour (with the 1 h outcome), the 24 h outcome a minute late. */
