@@ -456,7 +456,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     return value;
   });
 
-  if (opts.store) registerMemoryRoutes(app, edge, { store: opts.store, ...(opts.historian ? { historian: opts.historian } : {}), ...(opts.funders ? { funders: opts.funders } : {}) });
+  if (opts.store) registerMemoryRoutes(app, edge, { store: opts.store, ...(opts.historian ? { historian: opts.historian } : {}), ...(opts.funders ? { funders: opts.funders } : {}), ...(opts.trading ? { trading: { routers: opts.trading.routers, permit2: opts.trading.permit2 } } : {}) });
   else {
     app.get('/v1/scoreboard', async () => {
       const through = new Date().toISOString();
@@ -465,33 +465,43 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
         availability: { refused: { status: 'observed' as const, since: edge.counters.startedAt, through }, missed: unavailable, grades: unavailable,
           forecasts: unavailable, cohort: unavailable, milestones: unavailable }, snapshot: String(Number(edge.tracker.head)) };
     });
-    app.get('/v1/proof', async () => ({
-      chain: {
-        key: edge.chain.profile.key,
-        id: edge.chain.profile.id,
-        name: edge.chain.profile.name,
-        rpcUrl: edge.chain.profile.publicRpc,
-        explorerUrl: edge.chain.profile.explorerUrl,
-      },
-      asOfBlock: Number(edge.tracker.head),
-      asOf: new Date().toISOString(),
-      totals: {
-        launchesTracked: 0, tradedLaunches: 0,
-        honeypotsRefused: edge.counters.honeypotsRefused, honeypotsMissed: null,
-        gradedCalls: 0, clearHits: 0, clearMisses: 0, dangerHits: 0, dangerMisses: 0,
-        since: edge.counters.startedAt,
-      },
-      methodology: {
-        sellCheck: 'sell-check-1',
-        summary: 'Read-only buy-then-sell eth_call simulation using an ephemeral state-override probe at a pinned block. No custom EKO contracts are deployed or required.',
-        sellCheckSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/chain/src/simulation/sell-check.ts',
-        rulesSource: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks',
-        scoreMathSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
-        replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
-        replayCommand: 'node scripts/verify-catches.mjs',
-      },
-      recentRefusals: [],
-    }));
+    app.get('/v1/proof', async () => {
+      const explorerBase = edge.chain.profile.explorerUrl.replace(/\/$/, '');
+      const contracts = opts.trading ? [
+        ...opts.trading.routers.map((address, i) => ({ role: i === 0 ? 'router' : `router_${i + 1}`, address, explorer: `${explorerBase}/address/${address}` })),
+        { role: 'permit2', address: opts.trading.permit2, explorer: `${explorerBase}/address/${opts.trading.permit2}` },
+      ] : [];
+      return {
+        chain: {
+          key: edge.chain.profile.key,
+          id: edge.chain.profile.id,
+          name: edge.chain.profile.name,
+          rpcUrl: edge.chain.profile.publicRpc,
+          explorerUrl: edge.chain.profile.explorerUrl,
+        },
+        contracts,
+        asOfBlock: Number(edge.tracker.head),
+        asOf: new Date().toISOString(),
+        totals: {
+          launchesTracked: 0, tradedLaunches: 0,
+          honeypotsRefused: edge.counters.honeypotsRefused, honeypotsMissed: null, dangerFlagsTotal: 0,
+          gradedCalls: 0, clearHits: 0, clearMisses: 0, dangerHits: 0, dangerMisses: 0,
+          since: edge.counters.startedAt,
+        },
+        methodology: {
+          sellCheck: 'sell-check-1',
+          antiSnipeExcluded: true,
+          summary: 'Read-only buy-then-sell eth_call simulation using an ephemeral state-override probe at a pinned block after any launchpad anti-snipe fee decay window ends. No custom EKO contracts are deployed or required.',
+          sellCheckSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/chain/src/simulation/sell-check.ts',
+          rulesSource: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks',
+          scoreMathSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
+          replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
+          replayCommand: 'node scripts/verify-catches.mjs',
+        },
+        recentRefusals: [],
+        recentDangerCatches: [],
+      };
+    });
   }
 
 

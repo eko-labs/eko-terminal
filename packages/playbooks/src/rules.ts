@@ -46,7 +46,7 @@ const suspicious = (sim: Simulation | NonNullable<Simulation['deep']>, loss: num
 
 export const honeypot: Rule<'honeypot'> = {
   id: 'honeypot', evaluate(s, h, cfg) {
-    if ((s.launchpad === 'pons' || s.launchpad === 'montra' || s.launchpad === 'taxlaunch') && s.antiSnipeActive) return null;
+    if ((s.launchpad === 'pons' || s.launchpad === 'longxyz' || s.launchpad === 'montra' || s.launchpad === 'taxlaunch') && s.antiSnipeActive) return null;
     const suspect = s.simulations?.find((p) => (p.confirmedBlockedExit ?? suspicious(p, cfg.minLossPct)) &&
       (!cfg.requireDeepSim || (p.deep?.block === p.block && (p.confirmedBlockedExit === true || suspicious(p.deep, cfg.minLossPct)))));
     if (suspect) return match(s, h, this.id, 'danger', [...simEvidence(suspect), ...(suspect.deep ? simEvidence(suspect.deep) : [])]);
@@ -59,9 +59,9 @@ export const honeypot: Rule<'honeypot'> = {
 export const taxTrap: Rule<'tax_trap'> = {
   id: 'tax_trap', evaluate(s, h, cfg) {
     if (!s.taxes) return null;
-    // TODO(spec): skip transient Pons anti-snipe taxes until the window ends;
+    // TODO(spec): skip transient launchpad anti-snipe taxes until the window ends;
     // they are not the fixed creator/standard fee measured by this rule.
-    if ((s.launchpad === 'pons' || s.launchpad === 'montra') && s.antiSnipeActive) return null;
+    if ((s.launchpad === 'pons' || s.launchpad === 'longxyz' || s.launchpad === 'montra' || s.launchpad === 'taxlaunch') && s.antiSnipeActive) return null;
     const t = s.taxes;
     const measured = [t.buyPct, t.sellPct].filter((v): v is number => v !== null);
     const pons = s.launchpad === 'pons' ? s.pons : undefined;

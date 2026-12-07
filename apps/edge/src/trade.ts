@@ -203,7 +203,17 @@ export class Trading {
   guard(a: Assessment, impactBps: number, buy: boolean): GuardCheck[] {
     const honeypot = a.verdict.playbooks.some(m => m.id === 'honeypot' && m.level === 'danger');
     const checks: GuardCheck[] = [
-      { code: 'honeypot', status: honeypot ? (buy ? 'refuse' : 'warn') : 'pass', label: honeypot ? 'A buy-then-sell check could not sell this coin.' : 'A buy-then-sell check sold it back.' },
+      {
+        code: 'honeypot',
+        status: honeypot ? (buy ? 'refuse' : 'warn') : 'pass',
+        label: honeypot
+          ? 'A buy-then-sell check could not sell this coin.'
+          : a.verdict.level === 'pending' && a.antiSnipe
+            ? 'Sell check waits for the launch fee window to end.'
+            : a.verdict.level === 'pending'
+              ? 'Sell check has not completed yet.'
+              : 'A buy-then-sell check sold it back.',
+      },
       { code: 'verdict', status: a.verdict.level === 'danger' ? 'warn' : a.verdict.level === 'pending' ? 'warn' : 'pass',
         label: a.verdict.level === 'danger' ? 'EKO rates this coin Danger.' : a.verdict.level === 'pending' ? 'EKO has not finished checking this coin.'
           // Graded on part of its history (it started following the coin late): the level stands, the gap is named.

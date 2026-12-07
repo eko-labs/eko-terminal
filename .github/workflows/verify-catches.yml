@@ -30,27 +30,39 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22'
-      - name: Independently verify recent block-pinned honeypot refusals against Robinhood Chain RPC
+      - name: Independently verify routed contracts, catches, and guard consistency against Robinhood Chain RPC
         run: |
           set -euo pipefail
           node scripts/verify-catches.mjs --url https://ekoterminal.com --limit 10 --json > verify-report.json
           node -e '
             const fs = require("node:fs");
             const r = JSON.parse(fs.readFileSync("verify-report.json", "utf8"));
-            console.log(`Verified ${r.verified}/${r.checked} block-pinned honeypot refusals directly against ${r.rpcUrl} (chainId ${r.chainId})`);
-            for (const x of r.results) {
-              console.log(`[${x.ok ? "PASS" : "FAIL"}] ${x.coin} block=${x.block} ${x.result} (${x.lossPct ?? "—"}% loss)`);
+            console.log(`Verified ${r.verified}/${r.checked} checks directly against ${r.rpcUrl} (chainId ${r.chainId})`);
+            for (const c of r.contracts ?? []) {
+              console.log(`[${c.ok ? "PASS" : "FAIL"}] contract ${c.role}: ${c.address} (${c.bytes} bytes)`);
+            }
+            for (const x of r.refusals ?? []) {
+              console.log(`[${x.ok ? "PASS" : "FAIL"}] refusal ${x.coin} block=${x.block} ${x.result} quote=${x.quoteDecision}`);
+            }
+            for (const d of r.dangerCatches ?? []) {
+              console.log(`[${d.ok ? "PASS" : "FAIL"}] danger ${d.coin} (${d.launchpad}) block=${d.block} [${(d.playbooks ?? []).join(",")}] live=${d.liveLevel ?? "archived"}`);
             }
             const lines = [
-              `## Live RPC Catch Verification (${r.verified}/${r.checked} verified)`,
+              `## Live RPC & Consistency Verification (${r.verified}/${r.checked} verified)`,
               ``,
               `- **Source:** ${r.source}`,
               `- **RPC:** \`${r.rpcUrl}\` (chainId \`${r.chainId}\`)`,
-              `- **Totals:** **${r.totals?.honeypotsRefused ?? "?"}** honeypots refused · **${r.totals?.honeypotsMissed ?? "?"}** missed`,
+              `- **Totals:** **${r.totals?.launchesTracked ?? "?"}** launches tracked · **${r.totals?.dangerFlagsTotal ?? "?"}** Danger flags · **${r.totals?.honeypotsRefused ?? "?"}** active honeypots refused · **${r.totals?.honeypotsMissed ?? "?"}** missed`,
               ``,
-              `| Status | Token | Block | Result | Loss | Explorer |`,
-              `|---|---|---|---|---|---|`,
-              ...r.results.map(x => `| ${x.ok ? "PASS" : "FAIL"} | \`${x.coin}\` | \`${x.block}\` | \`${x.result}\` | ${x.lossPct ?? "—"}% | [Token](${x.explorerToken}) · [Block](${x.explorerBlock}) |`),
+              `### Routed Contracts`,
+              `| Status | Role | Address | Bytecode | Explorer |`,
+              `|---|---|---|---|---|`,
+              ...(r.contracts ?? []).map(c => `| ${c.ok ? "PASS" : "FAIL"} | \`${c.role}\` | \`${c.address}\` | ${c.bytes} bytes | [Blockscout](${c.explorer}) |`),
+              ``,
+              `### Verified Danger Catches`,
+              `| Status | Token | Launchpad | Block | Playbooks | Live Verdict | Explorer |`,
+              `|---|---|---|---|---|---|---|`,
+              ...(r.dangerCatches ?? []).map(d => `| ${d.ok ? "PASS" : "FAIL"} | \`${d.coin}\` | \`${d.launchpad}\` | \`${d.block}\` | \`${(d.playbooks ?? []).join(", ")}\` | \`${d.liveLevel ?? "archived"}\` | [Token](${d.explorerToken}) · [Block](${d.explorerBlock}) |`),
             ];
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
           '

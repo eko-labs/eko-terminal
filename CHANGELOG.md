@@ -2,11 +2,11 @@
 
 All notable changes to the live EKO deployment (`https://ekoterminal.com`, Robinhood Chain `4663`) are documented in this file.
 
-## 2026-12-07 — Public Proof Packet, Scoreboard Explorer Links & Independent RPC Verifier
+## 2026-12-07 — Anti-Snipe Probe Race Fix, Scoreboard/Quote Consistency, Public Proof Packet & RPC Verifier
 
-- **Public proof packet (`GET /v1/proof`):** Added a live verification endpoint exposing aggregate tracking/catch totals, methodology links, and the latest 15 block-pinned honeypot refusals with direct Blockscout token/block URLs and replay parameters; linked directly in `/v1/config`, `/docs` (**Proof & independent verification**), and the landing page.
-- **Scoreboard explorer links & cohorts:** Enriched `/v1/scoreboard` (`honeypots_refused`, `honeypots_missed`, `calls`) rows with `explorerToken` and `explorerBlock` links and lowered the daily cohort swap floor to `swaps >= 2` to match traded-launch coverage on Robinhood Chain.
-- **Standalone RPC catch verifier (`scripts/verify-catches.mjs`):** Added a zero-dependency Node script that independently verifies EKO's block-pinned honeypot refusals directly against Robinhood Chain's public RPC (`eth_chainId`, `eth_getBlockByNumber`, `eth_getCode`, ERC-20 `totalSupply`, and Pons curve bytecode).
+- **Anti-snipe probe race & `long.xyz` decay window fix:** Enforced `probeCapturedInEarlyWindow()` in `apps/edge/src/assess.ts` so a sell probe captured during a launchpad's temporary anti-snipe decay window (Pons 3s + 2s buffer, `long.xyz` Doppler 20s, Montra, and Elysium `taxlaunch` 30s) can never be evaluated as a steady-state honeypot once wall-clock time passes the window before re-probing completes. Prioritized post-window re-probes in `apps/edge/src/service.ts` and updated `trade.ts` sell-check labels to never claim a completed sell check while a coin is pending.
+- **SQLite `v6` migration & zero-contradiction scoreboard/`/v1/proof`:** Added `HistoryStore` migration `v6` to strip pre-fix anti-snipe `returns_under_5pct` false positives on Pons/`long.xyz` while preserving all genuine `sell_reverted` honeypots and non-honeypot Danger findings (`fake_mcap`, `removable_liquidity`, `dev_dump`, etc.), and cross-checked `/v1/scoreboard?kind=honeypots_refused` and `/v1/proof` against live `edge.assessment()` so active listings never contradict `/v1/coins/:addr` or `/v1/trade/quote`.
+- **Public proof packet (`GET /v1/proof`) & daily public CI verifier:** Exposed live tracking/Danger/refusal totals, configured routed contracts (including Universal Router and Permit2), `recentDangerCatches`, and `recentRefusals` at `/v1/proof`, linked in `/v1/config`, `/docs` (**Proof & independent verification**), and `README.md`, verified daily on public GitHub Actions runners (`scripts/verify-catches.mjs`, `verify-catches.yml`) directly against `rpc.mainnet.chain.robinhood.com`.
 
 ## 2026-12-06 — Fast Wallet, Tradeable Radar, Coin Glance, Multi-Chain Registry & Trench Analytics
 

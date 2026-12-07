@@ -104,6 +104,34 @@ export class HistoryStore {
       if (!cols.includes('refusal')) this.db.exec('ALTER TABLE launches ADD COLUMN refusal TEXT');
       this.db.exec('PRAGMA user_version=5;');
     }
+    if (version < 6) {
+      // Purge historical false-positive honeypot refusals captured during Pons (3s) and long.xyz (10-14s) launch
+      // anti-snipe fee decay windows before probeCapturedInEarlyWindow() was enforced. Real sell_reverted honeypots
+      // and non-honeypot Danger matches (fake_mcap, removable_liquidity, dev_dump, etc.) are preserved intact.
+      this.tx(() => {
+        const poisoned = this.db.prepare(`
+          SELECT token, launchpad, first_level, level, matches, refusal
+          FROM launches
+          WHERE matches LIKE '%"honeypot","level":"danger"%'
+            AND (
+              level <> 'danger'
+              OR (launchpad IN ('pons', 'longxyz') AND (refusal IS NULL OR refusal LIKE '%"returns_under_5pct"%'))
+            )
+        `).all() as { token: string; launchpad: string; first_level: string | null; level: string | null; matches: string | null; refusal: string | null }[];
+        const update = this.db.prepare(`UPDATE launches SET first_level=?, level=?, matches=?, refusal=NULL WHERE token=?`);
+        for (const row of poisoned) {
+          let parsed: { id: string; level: string }[] = [];
+          try { parsed = JSON.parse(row.matches ?? '[]') as { id: string; level: string }[]; } catch { parsed = []; }
+          const cleaned = parsed.filter(m => !(m.id === 'honeypot' && m.level === 'danger'));
+          const hasDanger = cleaned.some(m => m.level === 'danger');
+          const hasMonitor = cleaned.some(m => m.level === 'monitor');
+          const nextLevel = row.level === 'danger' ? (hasDanger ? 'danger' : hasMonitor ? 'monitor' : 'clear') : (row.level ?? 'clear');
+          const nextFirst = row.first_level === 'danger' && !hasDanger ? nextLevel : row.first_level;
+          update.run(nextFirst, nextLevel, JSON.stringify(cleaned), row.token);
+        }
+        this.db.exec('PRAGMA user_version=6;');
+      });
+    }
   }
 
   close() { this.db.close(); }

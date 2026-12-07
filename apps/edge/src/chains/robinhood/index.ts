@@ -199,6 +199,10 @@ export async function deployBlock(rpc: Rpc, token: Address, hi: bigint): Promise
 
 export const PONS_SNIPE_BPS = [9_900, 618, 19] as const;
 export const PONS_SNIPE_SEC = PONS_SNIPE_BPS.length;
+/** Safety margin (seconds) past Pons' 3-second decay so clock skew never lets a decaying probe fire honeypot. */
+export const PONS_SNIPE_BUFFER_SEC = 2;
+/** long.xyz (Doppler) launch fee starts up to 100% and decays in 10–14s (profile.ts); 20s leaves clear margin. */
+export const LONGXYZ_SNIPE_SEC = 20;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** Uniswap v4's LPFeeLibrary.DYNAMIC_FEE_FLAG: the pool's fee is set by its hook, not its key. */
@@ -509,18 +513,27 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
         return { pair: { token: c.quote, balance: slot }, amount: BigInt(Math.round(whole * 1e6)) * 10n ** BigInt(decimals) / 10n ** 6n };
       };
       const p = await probeRobinhoodCoin(rh(coin), block, { rpc: deps.rpc, addrs, ethUsd: deps.hypeUsd, quoteProbe, ...(deps.now ? { now: deps.now } : {}) }, priorTips);
-      // A probe inside the snipe window paid up to 99% going in: it is redone once the window ends (service.ts).
-      return coin.curve && !coin.graduated ? { ...p, earlyUntil: coin.ts + PONS_SNIPE_SEC } : p;
+      // A probe inside Pons' 3s snipe decay or long.xyz's 10–14s Doppler launch-fee decay paid up to 99% going in:
+      // mark earlyUntil (with safety buffer) so judge() never evaluates it as a steady-state honeypot and service.ts
+      // re-probes immediately after the window ends.
+      if (coin.curve && !coin.graduated) return { ...p, earlyUntil: coin.ts + PONS_SNIPE_SEC + PONS_SNIPE_BUFFER_SEC };
+      if (coin.launchpad === 'longxyz') return { ...p, earlyUntil: coin.ts + LONGXYZ_SNIPE_SEC };
+      return p;
     },
     facts(coin, p, nowSec): JudgeFacts {
       const { pons, lock } = p as RobinhoodProbed, key = p.key;
-      const elapsed = nowSec - coin.ts, antiSnipeActive = !!coin.curve && !coin.graduated && elapsed < PONS_SNIPE_SEC;
+      const elapsed = nowSec - coin.ts;
+      const ponsSnipeActive = !!coin.curve && !coin.graduated && (elapsed < PONS_SNIPE_SEC || !!pons?.antiSnipe);
+      const longSnipeActive = coin.launchpad === 'longxyz' && elapsed < LONGXYZ_SNIPE_SEC;
+      const antiSnipeActive = ponsSnipeActive || longSnipeActive;
       const ponsHook = !!key && same(key.hooks, addrs.hook), pangeaHook = !!key && same(key.hooks, addrs.pangeaHook), longHook = !!key && same(key.hooks, addrs.longHook);
       const longReviewed = longHook && !!coin.longModule && LONGXYZ.reviewedModules.some(m => same(m, coin.longModule!));
       const position = coin.launchPosition;
       return {
         antiSnipeActive,
-        antiSnipe: antiSnipeActive ? { taxPct: PONS_SNIPE_BPS[Math.max(0, elapsed)]! / 100, endsInSec: coin.ts + PONS_SNIPE_SEC - nowSec } : null,
+        antiSnipe: ponsSnipeActive
+          ? (elapsed < PONS_SNIPE_SEC ? { taxPct: PONS_SNIPE_BPS[Math.max(0, elapsed)]! / 100, endsInSec: coin.ts + PONS_SNIPE_SEC - nowSec } : pons?.antiSnipe ?? null)
+          : longSnipeActive ? { taxPct: 99, endsInSec: Math.max(1, coin.ts + LONGXYZ_SNIPE_SEC - nowSec) } : null,
         // The pool's own fee is 0 on every Pons pool; the hook's cut comes after the swap (in the quoter's quotes).
         // A dynamic-fee pool (v4's 0x800000 flag: long.xyz's hook sets the fee per swap) has no fixed fee to report.
         feeBps: key ? (key.fee & DYNAMIC_FEE_FLAG ? 0 : key.fee / 100) : pons ? pons.feePct * 100 : 0,

@@ -37,9 +37,17 @@ const BAD = new Set(['rugged', 'honeypot', 'dumped']);
  * Routes over EKO's memory: a deployer's record (and its crew's), the public scoreboard, and the calibration table the
  * thresholds are refit from. All read-only.
  */
-export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { store: HistoryStore; historian?: Historian; funders?: FunderTracer }) {
+export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { store: HistoryStore; historian?: Historian; funders?: FunderTracer; trading?: { routers: readonly Address[]; permit2: Address } }) {
   const { store } = m;
   const deployerLimit = limiter(60, 60_000);
+  const liveHoneypotConsistent = (token: string) => {
+    const a = edge.assessment(token);
+    return !a || a.verdict.playbooks.some(x => x.id === 'honeypot' && x.level === 'danger');
+  };
+  const liveDangerConsistent = (token: string) => {
+    const a = edge.assessment(token);
+    return !a || a.verdict.level === 'danger';
+  };
 
   app.get('/v1/memory', async () => ({
     launches: store.query<{ n: number }>('SELECT count(*) AS n FROM launches')[0]!.n,
@@ -93,8 +101,8 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
   app.get<{ Querystring: { kind?: string; cursor?: string } }>('/v1/scoreboard', async (req) => {
     const kind = req.query.kind ?? 'calls', before = Number(req.query.cursor ?? Number.MAX_SAFE_INTEGER) || Number.MAX_SAFE_INTEGER;
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
-    const refused = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
-    const missed = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND first_level IN ('clear','info','monitor') AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const refused = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const missed = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND first_level IN ('clear','info','monitor') AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
     const through = new Date().toISOString(), observed = { status: 'observed' as const, ...(since ? { since: iso(since)! } : {}), through };
     const page = 50;
     let rows: ScoreboardRow[] = [], cursor: string | null = null;
@@ -102,7 +110,8 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     const base = (l: Record<string, unknown>) => ({ id: `${kind}:${String(l.token)}`, ts: iso(Number(l.first_at ?? l.created_ts))!, coin: getAddress(String(l.token)) as Address });
     if (kind === 'honeypots_refused' || kind === 'honeypots_missed') {
       const extra = kind === 'honeypots_missed' ? `AND first_level IN ('clear','info','monitor')` : '';
-      const found = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%' ${extra} AND first_at < ? ORDER BY first_at DESC LIMIT ?`, before, page + 1);
+      const found = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%' ${extra} AND first_at < ? ORDER BY first_at DESC LIMIT ?`, before, page * 2 + 1)
+        .filter(l => liveHoneypotConsistent(String(l.token)));
       rows = found.slice(0, page).map(l => {
         const b = base(l);
         return { ...b, kind, level: 'danger', detail: { event: kind === 'honeypots_refused' ? 'sell_check_failed' : 'honeypot_found_after_first_check', firstLevel: String(l.first_level), explorerToken: `${explorerBase}/token/${b.coin}`, ...refusalDetail(l.refusal, explorerBase) } };
@@ -152,8 +161,9 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
     const launchesTracked = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches`)[0]!.n;
     const tradedLaunches = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE swaps >= 2`)[0]!.n;
-    const honeypotsRefused = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
-    const honeypotsMissed = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND first_level IN ('clear','info','monitor') AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const honeypotsRefused = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const honeypotsMissed = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger' AND first_level IN ('clear','info','monitor') AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const dangerFlagsTotal = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger'`)[0]!.n;
     const grades = store.query<{ clearHits: number; clearMisses: number; dangerHits: number; dangerMisses: number }>(`
       SELECT
         sum(CASE WHEN l.first_level = 'clear' AND o.outcome NOT IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS clearHits,
@@ -163,7 +173,9 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
       FROM launches l JOIN outcomes o ON o.token = l.token AND o.horizon = '24h' WHERE l.source = 'live'`)[0]!;
     const clearHits = grades.clearHits ?? 0, clearMisses = grades.clearMisses ?? 0;
     const dangerHits = grades.dangerHits ?? 0, dangerMisses = grades.dangerMisses ?? 0;
-    const recent = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%' AND refusal IS NOT NULL ORDER BY first_at DESC LIMIT 15`);
+    const recent = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%' AND refusal IS NOT NULL ORDER BY first_at DESC LIMIT 30`)
+      .filter(l => liveHoneypotConsistent(String(l.token)))
+      .slice(0, 15);
     const recentRefusals = recent.map(l => {
       const coin = getAddress(String(l.token)) as Address;
       return {
@@ -175,6 +187,33 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         ...refusalDetail(l.refusal, explorerBase),
       };
     });
+    const recentDangerRows = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND level = 'danger' ORDER BY first_at DESC LIMIT 60`)
+      .filter(l => liveDangerConsistent(String(l.token)));
+    // Prefer coins still active in live memory so callers can immediately cross-check /v1/coins/:addr.
+    recentDangerRows.sort((a, b) => Number(!!edge.assessment(String(b.token))) - Number(!!edge.assessment(String(a.token))));
+    const recentDangerCatches = recentDangerRows.slice(0, 15).map(l => {
+      const coin = getAddress(String(l.token)) as Address;
+      const live = edge.assessment(coin);
+      let storedMatches: { id: string; level: string }[] = [];
+      try { storedMatches = JSON.parse(String(l.matches ?? '[]')) as { id: string; level: string }[]; } catch { storedMatches = []; }
+      const playbooks = (live ? live.verdict.playbooks : storedMatches).filter(x => x.level === 'danger').map(x => x.id);
+      const block = live?.block ?? Number(l.created_block);
+      return {
+        coin,
+        launchpad: String(l.launchpad),
+        ts: iso(Number(l.first_at ?? l.created_ts))!,
+        block,
+        liveTracked: !!live,
+        playbooks,
+        explorerToken: `${explorerBase}/token/${coin}`,
+        explorerBlock: `${explorerBase}/block/${block}`,
+        scanPath: `/scan?address=${coin}`,
+      };
+    });
+    const contracts = m.trading ? [
+      ...m.trading.routers.map((address, i) => ({ role: i === 0 ? 'router' : `router_${i + 1}`, address, explorer: `${explorerBase}/address/${address}` })),
+      { role: 'permit2', address: m.trading.permit2, explorer: `${explorerBase}/address/${m.trading.permit2}` },
+    ] : [];
     return {
       chain: {
         key: edge.chain.profile.key,
@@ -183,6 +222,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         rpcUrl: edge.chain.profile.publicRpc,
         explorerUrl: edge.chain.profile.explorerUrl,
       },
+      contracts,
       asOfBlock: Number(edge.tracker.head),
       asOf: new Date().toISOString(),
       totals: {
@@ -190,6 +230,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         tradedLaunches,
         honeypotsRefused,
         honeypotsMissed,
+        dangerFlagsTotal,
         gradedCalls: clearHits + clearMisses + dangerHits + dangerMisses,
         clearHits,
         clearMisses,
@@ -199,7 +240,8 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
       },
       methodology: {
         sellCheck: 'sell-check-1',
-        summary: 'Read-only buy-then-sell eth_call simulation using an ephemeral state-override probe at a pinned block. No custom EKO contracts are deployed or required.',
+        antiSnipeExcluded: true,
+        summary: 'Read-only buy-then-sell eth_call simulation using an ephemeral state-override probe at a pinned block after any launchpad anti-snipe fee decay window ends. No custom EKO contracts are deployed or required.',
         sellCheckSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/chain/src/simulation/sell-check.ts',
         rulesSource: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks',
         scoreMathSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
@@ -207,6 +249,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         replayCommand: 'node scripts/verify-catches.mjs',
       },
       recentRefusals,
+      recentDangerCatches,
     };
   });
 

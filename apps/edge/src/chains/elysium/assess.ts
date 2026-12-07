@@ -80,6 +80,7 @@ export async function probeCoin(coin: CoinState, block: bigint, deps: { rpc: Rpc
     : coin.launchpad === 'unbranded' ? unbrandedFee() : undefined;
   const tips = await readTips(rpc, coin, priorTips);
   return { block: Number(block), at: new Date(nowSec * 1000).toISOString(), name, symbol, key, config, currentBuyFeePips, probe, probeUsd: hypeUsd ? 1000 : 0, tips,
+    ...(coin.launchpad === 'taxlaunch' ? { earlyUntil: coin.ts + TAX_LAUNCH_ANTI_SNIPE_SEC } : {}),
     ...(taxPct !== undefined ? { taxPct } : {}) };
 }
 

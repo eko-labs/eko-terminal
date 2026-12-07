@@ -85,6 +85,14 @@ export interface Probed {
    */
   poolReserve?: { native: number; price: number };
 }
+/** True when a probe was captured inside its launchpad's temporary anti-snipe / early-fee window. */
+export function probeCapturedInEarlyWindow(p: Pick<Probed, 'at' | 'earlyUntil' | 'config'> & { pons?: { antiSnipe: unknown } | null }): boolean {
+  if (p.pons?.antiSnipe) return true;
+  const until = p.config?.earlyBuyFeeUntil ?? p.earlyUntil;
+  if (until === undefined) return false;
+  const probedAtSec = Date.parse(p.at) / 1000;
+  return Number.isFinite(probedAtSec) && probedAtSec < until;
+}
 /** Whether a check still owes its sell test: none ran, or it could not answer, and the pool is not one it can never run on. */
 export const sellCheckOutstanding = (p: Pick<Probed, 'probe' | 'sellCheckUnavailable'>) => p.probe ? p.probe.status === 'unavailable' : !p.sellCheckUnavailable;
 
@@ -127,13 +135,19 @@ export interface JudgeContext {
 export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment {
   const { chain, nowSec } = ctx, { key, config, currentBuyFeePips, probe, name, symbol } = p;
   const { antiSnipeActive, antiSnipe, feeBps, liquidity: locked, hook, runUp, backing } = chain.facts(coin, p, nowSec);
+  // A probe captured during a decaying launch anti-snipe window (Pons 3s, long.xyz 10–14s, Montra, taxlaunch) paid
+  // the temporary launch fee; never evaluate that stale early probe as a steady-state honeypot sell check, even after
+  // wall-clock nowSec passes the window before the post-window re-probe finishes.
+  const earlyProbe = probeCapturedInEarlyWindow(p as Probed & { pons?: { antiSnipe: unknown } | null });
+  const effectiveAntiSnipe = antiSnipeActive || earlyProbe;
+  const effectiveProbe = earlyProbe ? null : probe;
   const hypeUsd = ctx.hypeUsd;
   const asOfBlock = Math.max(ctx.head, p.block);
-  const simulations: Simulation[] = probe && probe.status !== 'unavailable' ? [{
-    id: `${probe.routeId}@${probe.block}`, sizeUsd: 1000, block: p.block, buyOk: probe.status !== 'buy_failed', sellOk: probe.status === 'sellable',
-    returnedInputShare: probe.spentWei && probe.returnedWei && BigInt(probe.spentWei) > 0n ? Number(BigInt(probe.returnedWei) * 10000n / BigInt(probe.spentWei)) / 10000 : 0,
-    traceDigest: keccak256(stringToHex(JSON.stringify({ routeId: probe.routeId, block: probe.block, status: probe.status, reason: probe.reason }))),
-    ...(probe.reason === 'sell_reverted' && probe.revert ? { revert: probe.revert } : {}),
+  const simulations: Simulation[] = effectiveProbe && effectiveProbe.status !== 'unavailable' ? [{
+    id: `${effectiveProbe.routeId}@${effectiveProbe.block}`, sizeUsd: 1000, block: p.block, buyOk: effectiveProbe.status !== 'buy_failed', sellOk: effectiveProbe.status === 'sellable',
+    returnedInputShare: effectiveProbe.spentWei && effectiveProbe.returnedWei && BigInt(effectiveProbe.spentWei) > 0n ? Number(BigInt(effectiveProbe.returnedWei) * 10000n / BigInt(effectiveProbe.spentWei)) / 10000 : 0,
+    traceDigest: keccak256(stringToHex(JSON.stringify({ routeId: effectiveProbe.routeId, block: effectiveProbe.block, status: effectiveProbe.status, reason: effectiveProbe.reason }))),
+    ...(effectiveProbe.reason === 'sell_reverted' && effectiveProbe.revert ? { revert: effectiveProbe.revert } : {}),
   }] : [];
   const excluded = chain.excluded(coin);
   const window = chain.profile.playbooks.bundle_dump;
@@ -156,7 +170,7 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
     ...(whole ? { holders: stats.holders, earlyBuyers: stats.earlyBuyers, dev: stats.dev,
       ...(stats.bundles.length ? { bundles: stats.bundles } : {}), ...(stats.copyTraders.length ? { copyTraders: stats.copyTraders } : {}) } : {}),
     coin: coin.token, deployer: coin.creator, asOfBlock, asOfSec: nowSec, createdAtSec: coin.ts, createdAtBlock: coin.block,
-    launchpad: coin.launchpad, name, symbol, antiSnipeActive, simulations, sniperWindowSec: chain.profile.sniperBlocks * chain.profile.blockTimeSec, ...(runUp ? { runUp } : {}),
+    launchpad: coin.launchpad, name, symbol, antiSnipeActive: effectiveAntiSnipe, simulations, sniperWindowSec: chain.profile.sniperBlocks * chain.profile.blockTimeSec, ...(runUp ? { runUp } : {}),
     // Without an ETH price no market cap is claimed, so fake_mcap stays silent rather than guessing.
     ...(market ? { marketCap: market } : {}),
     ...(p.taxPct ? { taxes: { buyPct: p.taxPct.buy, sellPct: p.taxPct.sell, mutable: null, changes: [] } } : {}),
@@ -178,7 +192,7 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
   // coin Monitor); with no finding at all it stays Pending, since Clear needs the honeypot check.
   const graded = probeRan || (!!p.sellCheckUnavailable && assembled.level !== 'clear');
   const at = new Date(nowSec * 1000).toISOString();
-  const level = (!graded || antiSnipeActive) && assembled.level !== 'danger' ? 'pending' : assembled.level;
+  const level = (!graded || effectiveAntiSnipe) && assembled.level !== 'danger' ? 'pending' : assembled.level;
   const receiptId = `${level === 'pending' ? 'pending' : 'block'}:${coin.token.toLowerCase()}:${asOfBlock}`;
   const payload = JSON.stringify({
     schema: 'verdict-1',
@@ -186,9 +200,9 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
     asOfBlock,
     level,
     playbooks: matches.map(m => [m.id, m.level]),
-    probe: probe ? {
-      block: probe.block, venue: probe.venue, routeId: probe.routeId, status: probe.status,
-      sizeWei: probe.sizeWei, returnedWei: probe.returnedWei, exitCostPct: probe.exitCostPct,
+    probe: effectiveProbe ? {
+      block: effectiveProbe.block, venue: effectiveProbe.venue, routeId: effectiveProbe.routeId, status: effectiveProbe.status,
+      sizeWei: effectiveProbe.sizeWei, returnedWei: effectiveProbe.returnedWei, exitCostPct: effectiveProbe.exitCostPct,
     } : null,
   });
   const receipt = { id: receiptId, hash: keccak256(stringToHex(payload)), status: level === 'pending' ? 'pending' as const : 'block_stamped' as const };
@@ -216,7 +230,7 @@ export function judge(coin: CoinState, p: Probed, ctx: JudgeContext): Assessment
     lastChecked: { block: asOfBlock, at },
   };
   if (!verdict.evaluatedPlaybooks) delete verdict.evaluatedPlaybooks;
-  return { coin: coin.token, block: asOfBlock, at, name, symbol, key, config, currentBuyFeePips, antiSnipe, ...(p.taxPct !== undefined ? { taxPct: p.taxPct } : {}), probe, probeUsd: p.probeUsd, stats, matches, verdict, ...(locked ? { lp: locked.status } : {}),
+  return { coin: coin.token, block: asOfBlock, at, name, symbol, key, config, currentBuyFeePips, antiSnipe, ...(p.taxPct !== undefined ? { taxPct: p.taxPct } : {}), probe: effectiveProbe, probeUsd: p.probeUsd, stats, matches, verdict, ...(locked ? { lp: locked.status } : {}),
     ...(p.sellCheckUnavailable ? { sellCheckUnavailable: p.sellCheckUnavailable } : {}), history, ...(p.poolReserve ? { poolNative: p.poolReserve.native } : {}) };
 }
 

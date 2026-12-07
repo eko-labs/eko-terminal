@@ -28,17 +28,19 @@ export interface EdgeOptions {
   memory?: { store: HistoryStore; historian: Historian; funders?: FunderTracer };
 }
 
-/** A probe taken inside an early-buy window (Montra's fee, Pons' 3-second snipe tax) whose window has since ended. */
-const earlyEnded = (p: Probed, nowMs: number) => { const until = p.config?.earlyBuyFeeUntil ?? p.earlyUntil;
-  return until !== undefined && until > Date.parse(p.at) / 1000 && until < nowMs / 1000; };
+/** A probe taken inside an early-buy window (Montra, taxlaunch, Pons, long.xyz) whose window has since ended. */
+const earlyEnded = (p: Probed, nowMs: number) => {
+  const until = p.config?.earlyBuyFeeUntil ?? p.earlyUntil;
+  return until !== undefined && until > Date.parse(p.at) / 1000 && until <= nowMs / 1000;
+};
 
 /** When a live coin is measured: features at five minutes and an hour (with the 1 h outcome), the 24 h outcome a minute late. */
 const MEASURE_AT = [FEATURE_POINTS[0], Math.max(FEATURE_POINTS[1], HORIZON_SEC['1h']), HORIZON_SEC['24h'] + 60];
 
-/** The sell check behind a honeypot refusal (a Danger honeypot match on a probe whose sell failed), as it ran. */
-export function refusalOf(a: Pick<Assessment, 'matches' | 'probe'>): Refusal | null {
+/** The sell check behind a honeypot refusal (a Danger honeypot match on a post-snipe probe whose sell failed), as it ran. */
+export function refusalOf(a: Pick<Assessment, 'matches' | 'probe'> & Partial<Pick<Assessment, 'antiSnipe'>>): Refusal | null {
   const p = a.probe;
-  if (!p || p.status !== 'sell_failed' || !a.matches.some(m => m.id === 'honeypot' && m.level === 'danger')) return null;
+  if (!p || p.status !== 'sell_failed' || a.antiSnipe || !a.matches.some(m => m.id === 'honeypot' && m.level === 'danger')) return null;
   return { method: p.method, routeId: p.routeId, block: p.block, sizeWei: p.sizeWei, status: p.status, reason: p.reason,
     spentWei: p.spentWei, returnedWei: p.returnedWei, exitCostPct: p.exitCostPct, revert: p.revert };
 }
@@ -173,7 +175,7 @@ export class Edge {
   schedule() {
     const nowMs = this.opts.now();
     const ranked = rankCoins([...this.tracker.coins.values()].filter(c => !this.inFlight.has(c.token.toLowerCase()) && this.due(c.token, nowMs)), Math.floor(nowMs / 1000));
-    const unjudged = (c: CoinState) => { const p = this.probes.get(c.token.toLowerCase()); return !p || sellCheckOutstanding(p); };
+    const unjudged = (c: CoinState) => { const p = this.probes.get(c.token.toLowerCase()); return !p || sellCheckOutstanding(p) || earlyEnded(p, nowMs); };
     const due = [...ranked.filter(unjudged), ...ranked.filter(c => !unjudged(c))].map(c => c.token.toLowerCase());
     this.queue.splice(0, this.queue.length, ...due);
     this.queued.clear(); for (const k of due) this.queued.add(k);
