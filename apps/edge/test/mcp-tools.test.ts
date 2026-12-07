@@ -315,6 +315,9 @@ describe('public guarded_quote and /v1/config discovery', () => {
       scoreMath: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
       healthEndpoint: '/health',
       scoreboardEndpoint: '/v1/scoreboard',
+      proofEndpoint: '/v1/proof',
+      honeypotsRefusedEndpoint: '/v1/scoreboard?kind=honeypots_refused',
+      replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
     });
     expect(cfg.trading.quoteEndpoint).toBe('/v1/trade/quote');
     expect(cfg.mcp.endpoint).toBe('/mcp');

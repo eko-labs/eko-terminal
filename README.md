@@ -32,7 +32,7 @@ other Elysium launchpads); that deployment is paused.
 | **Scan** | Paste or deep-link (`/scan?address=0x…`) any token address for an immediate block-stamped check, interactive sell-check proof, and **Pre-call check**. |
 | **Trading** | Non-custodial wallet trading with public walletless guarded quotes (`POST /v1/trade/quote`), optional client-side encrypted **Fast Wallet** session burner (Web Crypto `PBKDF2-SHA256` + `AES-GCM-256`, 30-minute idle auto-lock, zero server custody, zero plaintext key storage, 1-click withdraw to main wallet), customizable ETH/USD presets, Quick Buy, 25%/50%/100% sells, live on-chain unrealized P&L (`/v1/coins/:address/position`), and a 1-click switch to Sell 100% when Danger is flagged on a held coin. Zero terminal fee. |
 | **Agent MCP (`/mcp`)** | Stateless streamable-HTTP MCP server with **12 tools** (`coin_verdict`, `guarded_quote`, `coin_card`, `playbook_match`, `deployer_history`, `new_launches`, `coins`, `watch`, `preflight`, `trade_prepare`, `journal`, `dump_test`), Blockscout explorer & open-rules links, copyable configs in the in-app **Agent MCP** modal, and setup packs at `/v1/packs`. |
-| **Scoreboard** | Traps caught and blocked (`/v1/scoreboard`) with replayable sell checks, missed honeypots, and factual launch-cohort patterns. |
+| **Scoreboard & Proof** | Block-pinned honeypot refusals (`/v1/proof` and `/v1/scoreboard?kind=honeypots_refused`) with Blockscout token/block links, replayable sell-check parameters (`sellCheckBlock`, route, size, loss %), missed honeypots, daily cohorts, and standalone independent RPC verification (`node scripts/verify-catches.mjs`). |
 
 ## How it works
 

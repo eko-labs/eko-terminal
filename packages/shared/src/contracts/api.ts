@@ -95,6 +95,9 @@ export const PublicConfigSchema = z.object({
     scoreMath: z.string(),
     healthEndpoint: z.string(),
     scoreboardEndpoint: z.string(),
+    proofEndpoint: z.string().optional(),
+    honeypotsRefusedEndpoint: z.string().optional(),
+    replayScript: z.string().optional(),
   }).optional(),
 });
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;

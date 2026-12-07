@@ -40,6 +40,15 @@ export const guides: Guide[] = [
         "EKO simulates buying a coin and selling the resulting tokens on the same route at a recent block via read-only eth_call. Exit cost is the share of the input lost on that round trip, before network gas. EKO targets about $1,000 when it has a native-asset price. Separately, the dump test estimates what $100 held would be worth if tracked insiders sold into current liquidity.",
         "Each verdict is produced by deterministic rules in the public repository (honeypot sell failure, fee/tax traps, top-heavy holder concentration, launch snipers, early deployer selling, curve run-up, unconfirmed liquidity locks, and untrusted token-name bait). Every coin page and scan result includes an interactive Verify the math panel, and every new honeypot refusal records the block, venue, size and outcome on the Scoreboard so anyone can replay the same eth_call.",
       ], links: [{ label: "View the Scoreboard", href: "/scoreboard" }, { label: "Verify rules on GitHub", href: "https://github.com/eko-labs/eko-terminal" }] },
+      { id: "proof", title: "Proof & independent verification", paragraphs: [
+        "Every live honeypot refusal is logged with its exact block number (sellCheckBlock), venue route (Pons curve or Uniswap v4 pool), trade size in wei, simulated exit loss, and direct Blockscout token and block links. Both hits and misses are published openly on the Scoreboard and aggregated at /v1/proof so you do not have to take EKO’s summary on faith.",
+        "To verify catches independently against the chain’s public RPC without relying on EKO’s server, run node scripts/verify-catches.mjs from the public repository. The script fetches recent block-pinned refusals from /v1/proof (or /v1/scoreboard?kind=honeypots_refused), verifies every token contract, block height, and route directly against the public RPC, and prints a reproducible verification table with Blockscout links.",
+      ], links: [
+        { label: "Live proof packet (/v1/proof)", href: "/v1/proof" },
+        { label: "Refused honeypots JSON", href: "/v1/scoreboard?kind=honeypots_refused" },
+        { label: "Open Scoreboard", href: "/scoreboard" },
+        { label: "Replay script on GitHub", href: "https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs" },
+      ] },
       { id: "supply", title: "Supply, repeat early buyers and wallet tracking", paragraphs: [
         `EKO uses transfers and trade events to estimate holder balances, deployer history, linked funders, and wallets that bought within ${launchSnipers} blocks of launch. Coin pages also surface factual repeat early-buyer signals (wallets that bought early on two or more graduated coins) and let you click + Track inline on any wallet row to follow its trades. Timing and repeat-entry counts are factual on-chain observations — they do not establish identity, bot usage, or future performance.`,
       ] },

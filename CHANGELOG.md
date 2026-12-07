@@ -2,6 +2,12 @@
 
 All notable changes to the live EKO deployment (`https://ekoterminal.com`, Robinhood Chain `4663`) are documented in this file.
 
+## 2026-12-07 — Public Proof Packet, Scoreboard Explorer Links & Independent RPC Verifier
+
+- **Public proof packet (`GET /v1/proof`):** Added a live verification endpoint exposing aggregate tracking/catch totals, methodology links, and the latest 15 block-pinned honeypot refusals with direct Blockscout token/block URLs and replay parameters; linked directly in `/v1/config`, `/docs` (**Proof & independent verification**), and the landing page.
+- **Scoreboard explorer links & cohorts:** Enriched `/v1/scoreboard` (`honeypots_refused`, `honeypots_missed`, `calls`) rows with `explorerToken` and `explorerBlock` links and lowered the daily cohort swap floor to `swaps >= 2` to match traded-launch coverage on Robinhood Chain.
+- **Standalone RPC catch verifier (`scripts/verify-catches.mjs`):** Added a zero-dependency Node script that independently verifies EKO's block-pinned honeypot refusals directly against Robinhood Chain's public RPC (`eth_chainId`, `eth_getBlockByNumber`, `eth_getCode`, ERC-20 `totalSupply`, and Pons curve bytecode).
+
 ## 2026-12-06 — Fast Wallet, Tradeable Radar, Coin Glance, Multi-Chain Registry & Trench Analytics
 
 - **1-Click Tradeable Radar & holder filters:** Attached `realHolders` and `neverBoughtPct` summaries to Radar rows and added the 1-click **Tradeable** preset (hiding Danger coins, `< $1K` liquidity, and zero-trade coins), market-cap buckets, min real-holders chips (`25+`/`100+`), and **Clean holders (`< 35%` never-bought)** toggle.

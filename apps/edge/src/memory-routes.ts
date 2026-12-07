@@ -16,7 +16,7 @@ const RANK: Record<string, number> = { danger: 3, monitor: 2, info: 1, clear: 0 
  * pinned to, the route (a Pons curve or a Uniswap v4 pool), the size in wei, and what came back. Revert bytes are
  * token-controlled: sent as bounded hex, never as text. Refusals recorded before the check was kept have none.
  */
-function refusalDetail(raw: unknown): Record<string, string | number> {
+function refusalDetail(raw: unknown, explorerBase?: string): Record<string, string | number> {
   let r: Record<string, unknown>;
   try { r = typeof raw === 'string' ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { return {}; }
   if (typeof r.block !== 'string' || !/^\d+$/.test(r.block) || typeof r.routeId !== 'string') return {};
@@ -27,6 +27,7 @@ function refusalDetail(raw: unknown): Record<string, string | number> {
   if (typeof r.exitCostPct === 'number') out.sellCheckLossPct = Math.round(r.exitCostPct * 10) / 10;
   // Revert bytes only where the sell reverted: a sell that returned too little carries the probe's empty error slot.
   if (r.reason === 'sell_reverted' && typeof r.revert === 'string' && /^0x[0-9a-fA-F]*$/.test(r.revert)) out.sellCheckRevert = r.revert.slice(0, 2 + 136);
+  if (explorerBase) out.explorerBlock = `${explorerBase}/block/${r.block}`;
   return out;
 }
 const CALL_LEVELS = new Set(['clear', 'monitor', 'danger', 'pending']);
@@ -97,20 +98,25 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     const through = new Date().toISOString(), observed = { status: 'observed' as const, ...(since ? { since: iso(since)! } : {}), through };
     const page = 50;
     let rows: ScoreboardRow[] = [], cursor: string | null = null;
+    const explorerBase = edge.chain.profile.explorerUrl.replace(/\/$/, '');
     const base = (l: Record<string, unknown>) => ({ id: `${kind}:${String(l.token)}`, ts: iso(Number(l.first_at ?? l.created_ts))!, coin: getAddress(String(l.token)) as Address });
     if (kind === 'honeypots_refused' || kind === 'honeypots_missed') {
       const extra = kind === 'honeypots_missed' ? `AND first_level IN ('clear','info','monitor')` : '';
       const found = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%' ${extra} AND first_at < ? ORDER BY first_at DESC LIMIT ?`, before, page + 1);
-      rows = found.slice(0, page).map(l => ({ ...base(l), kind, level: 'danger', detail: { event: kind === 'honeypots_refused' ? 'sell_check_failed' : 'honeypot_found_after_first_check', firstLevel: String(l.first_level), ...refusalDetail(l.refusal) } }));
+      rows = found.slice(0, page).map(l => {
+        const b = base(l);
+        return { ...b, kind, level: 'danger', detail: { event: kind === 'honeypots_refused' ? 'sell_check_failed' : 'honeypot_found_after_first_check', firstLevel: String(l.first_level), explorerToken: `${explorerBase}/token/${b.coin}`, ...refusalDetail(l.refusal, explorerBase) } };
+      });
       cursor = found.length > page ? String(found[page - 1]!.first_at) : null;
     } else if (kind === 'calls') {
       const found = store.query<Record<string, unknown>>(`SELECT l.*, o.outcome, o.detail FROM launches l JOIN outcomes o ON o.token = l.token AND o.horizon = '24h'
         WHERE l.source = 'live' AND l.first_at < ? ORDER BY l.first_at DESC LIMIT ?`, before, page + 1);
       rows = found.slice(0, page).map(l => {
+        const b = base(l);
         const first = String(l.first_level), bad = BAD.has(String(l.outcome)), d = JSON.parse(String(l.detail ?? '{}')) as Record<string, number | null>;
         const grade = first === 'danger' ? (bad ? 'hit' : 'miss') : first === 'clear' ? (bad ? 'miss' : 'hit') : 'n/a';
-        return { ...base(l), kind: 'calls' as const, ...(CALL_LEVELS.has(first) ? { level: first as NonNullable<ScoreboardRow['level']> } : {}), grade: grade as ScoreboardRow['grade'],
-          detail: { outcome: String(l.outcome), ...(typeof d.dropFromPeak === 'number' ? { downFromPeakPct: Math.round(d.dropFromPeak * 1000) / 10 } : {}),
+        return { ...b, kind: 'calls' as const, ...(CALL_LEVELS.has(first) ? { level: first as NonNullable<ScoreboardRow['level']> } : {}), grade: grade as ScoreboardRow['grade'],
+          detail: { outcome: String(l.outcome), explorerToken: `${explorerBase}/token/${b.coin}`, ...(typeof d.dropFromPeak === 'number' ? { downFromPeakPct: Math.round(d.dropFromPeak * 1000) / 10 } : {}),
             ...(typeof d.insidersSoldFirstHour === 'number' ? { insidersSoldPct: Math.round(d.insidersSoldFirstHour * 100) } : {}) } };
       });
       cursor = found.length > page ? String(found[page - 1]!.first_at) : null;
@@ -120,7 +126,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
           sum(CASE WHEN o.token IS NOT NULL AND l.first_level = 'clear' THEN 1 ELSE 0 END) AS clear,
           sum(CASE WHEN l.first_level = 'clear' AND o.outcome IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS clearBad,
           sum(CASE WHEN o.outcome IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS bad, max(l.created_block) AS cut
-        FROM launches l LEFT JOIN outcomes o ON o.token = l.token AND o.horizon = '24h' WHERE l.swaps >= 10 GROUP BY 1 ORDER BY 1 DESC LIMIT 14`);
+        FROM launches l LEFT JOIN outcomes o ON o.token = l.token AND o.horizon = '24h' WHERE l.swaps >= 2 GROUP BY 1 ORDER BY 1 DESC LIMIT 14`);
       rows = days.flatMap(d => (['clear', 'all'] as const).map(group => {
         const evaluated = group === 'clear' ? d.clear : d.evaluated, bad = group === 'clear' ? d.clearBad : d.bad;
         return { kind: 'cohort' as const, id: `cohort:${d.day}:${group}`, ts: `${d.day}T00:00:00.000Z`, detail: {
@@ -135,6 +141,73 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         forecasts: { status: 'unavailable', reason: 'd0_gated' }, cohort: observed, milestones: { status: 'unavailable', reason: 'd0_gated' } },
       snapshot: String(Number(edge.tracker.head)) };
     return body;
+  });
+
+  /**
+   * Public verification packet: aggregate tracking totals plus the latest block-pinned honeypot refusals with
+   * explorer links and replay parameters so anyone can independently verify EKO's sell-check catches against RPC.
+   */
+  app.get('/v1/proof', async () => {
+    const explorerBase = edge.chain.profile.explorerUrl.replace(/\/$/, '');
+    const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
+    const launchesTracked = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches`)[0]!.n;
+    const tradedLaunches = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE swaps >= 2`)[0]!.n;
+    const honeypotsRefused = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const honeypotsMissed = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND first_level IN ('clear','info','monitor') AND matches LIKE '%"honeypot","level":"danger"%'`)[0]!.n;
+    const grades = store.query<{ clearHits: number; clearMisses: number; dangerHits: number; dangerMisses: number }>(`
+      SELECT
+        sum(CASE WHEN l.first_level = 'clear' AND o.outcome NOT IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS clearHits,
+        sum(CASE WHEN l.first_level = 'clear' AND o.outcome IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS clearMisses,
+        sum(CASE WHEN l.first_level = 'danger' AND o.outcome IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS dangerHits,
+        sum(CASE WHEN l.first_level = 'danger' AND o.outcome NOT IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS dangerMisses
+      FROM launches l JOIN outcomes o ON o.token = l.token AND o.horizon = '24h' WHERE l.source = 'live'`)[0]!;
+    const clearHits = grades.clearHits ?? 0, clearMisses = grades.clearMisses ?? 0;
+    const dangerHits = grades.dangerHits ?? 0, dangerMisses = grades.dangerMisses ?? 0;
+    const recent = store.query<Record<string, unknown>>(`SELECT * FROM launches WHERE source = 'live' AND matches LIKE '%"honeypot","level":"danger"%' AND refusal IS NOT NULL ORDER BY first_at DESC LIMIT 15`);
+    const recentRefusals = recent.map(l => {
+      const coin = getAddress(String(l.token)) as Address;
+      return {
+        coin,
+        ts: iso(Number(l.first_at ?? l.created_ts))!,
+        firstLevel: String(l.first_level),
+        explorerToken: `${explorerBase}/token/${coin}`,
+        scanPath: `/scan?address=${coin}`,
+        ...refusalDetail(l.refusal, explorerBase),
+      };
+    });
+    return {
+      chain: {
+        key: edge.chain.profile.key,
+        id: edge.chain.profile.id,
+        name: edge.chain.profile.name,
+        rpcUrl: edge.chain.profile.publicRpc,
+        explorerUrl: edge.chain.profile.explorerUrl,
+      },
+      asOfBlock: Number(edge.tracker.head),
+      asOf: new Date().toISOString(),
+      totals: {
+        launchesTracked,
+        tradedLaunches,
+        honeypotsRefused,
+        honeypotsMissed,
+        gradedCalls: clearHits + clearMisses + dangerHits + dangerMisses,
+        clearHits,
+        clearMisses,
+        dangerHits,
+        dangerMisses,
+        since: iso(since),
+      },
+      methodology: {
+        sellCheck: 'sell-check-1',
+        summary: 'Read-only buy-then-sell eth_call simulation using an ephemeral state-override probe at a pinned block. No custom EKO contracts are deployed or required.',
+        sellCheckSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/chain/src/simulation/sell-check.ts',
+        rulesSource: 'https://github.com/eko-labs/eko-terminal/tree/main/packages/playbooks',
+        scoreMathSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
+        replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
+        replayCommand: 'node scripts/verify-catches.mjs',
+      },
+      recentRefusals,
+    };
   });
 
   /**

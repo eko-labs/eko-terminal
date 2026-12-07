@@ -287,6 +287,9 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
       scoreMath: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
       healthEndpoint: '/health',
       scoreboardEndpoint: '/v1/scoreboard',
+      proofEndpoint: '/v1/proof',
+      honeypotsRefusedEndpoint: '/v1/scoreboard?kind=honeypots_refused',
+      replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
     },
     ...(features.mcp ? { mcp: features.mcp } : {}),
     // Wallet trading when enabled (no fee); no receipts contract, burn or dev wallet.
