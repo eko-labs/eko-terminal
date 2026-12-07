@@ -210,7 +210,7 @@ export class Trading {
           ? 'A buy-then-sell check could not sell this coin.'
           : a.verdict.level === 'pending' && a.antiSnipe
             ? 'Sell check waits for the launch fee window to end.'
-            : a.verdict.level === 'pending'
+            : a.verdict.level === 'pending' || (a.probe !== undefined && a.probe?.status !== 'sellable')
               ? 'Sell check has not completed yet.'
               : 'A buy-then-sell check sold it back.',
       },

@@ -262,4 +262,31 @@ describe('anti-snipe probe race & honeypot consistency', () => {
     await app.close();
     store.close();
   });
+
+  it('rate-limits bursts on /v1/proof and serves cached responses within the 15s TTL window (L-06)', async () => {
+    const store = new HistoryStore(':memory:');
+    const tracker = new Tracker(idleRpc, rhChain);
+    const edge = new Edge(tracker, idleRpc, rhChain, new HypeUsd(async () => new Response('{}')));
+    const app = buildServer(edge, { store });
+
+    const first = await app.inject({ url: '/v1/proof', remoteAddress: '203.0.113.10' });
+    expect(first.statusCode).toBe(200);
+    const firstAsOf = first.json().asOf;
+
+    // Immediate second call hits the 15s TTL cache (identical asOf timestamp).
+    const second = await app.inject({ url: '/v1/proof', remoteAddress: '203.0.113.10' });
+    expect(second.statusCode).toBe(200);
+    expect(second.json().asOf).toBe(firstAsOf);
+
+    // Exhaust the 60 req/min per-IP budget and confirm 429 rate_limited.
+    let limited = 0;
+    for (let i = 0; i < 65; i++) {
+      const res = await app.inject({ url: '/v1/proof', remoteAddress: '203.0.113.10' });
+      if (res.statusCode === 429) { limited++; break; }
+    }
+    expect(limited).toBe(1);
+
+    await app.close();
+    store.close();
+  });
 });

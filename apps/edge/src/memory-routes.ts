@@ -40,6 +40,9 @@ const BAD = new Set(['rugged', 'honeypot', 'dumped']);
 export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { store: HistoryStore; historian?: Historian; funders?: FunderTracer; trading?: { routers: readonly Address[]; permit2: Address } }) {
   const { store } = m;
   const deployerLimit = limiter(60, 60_000);
+  const memoryReadLimit = limiter(60, 60_000);
+  const PROOF_CACHE_TTL_MS = 15_000;
+  let proofCache: { at: number; body: Record<string, unknown> } | null = null;
   const liveHoneypotConsistent = (token: string) => {
     const a = edge.assessment(token);
     return !a || a.verdict.playbooks.some(x => x.id === 'honeypot' && x.level === 'danger');
@@ -52,13 +55,16 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     store.query<{ token: string }>(`SELECT token FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%' ${extraSql}`)
       .filter(r => liveHoneypotConsistent(r.token)).length;
 
-  app.get('/v1/memory', async () => ({
-    launches: store.query<{ n: number }>('SELECT count(*) AS n FROM launches')[0]!.n,
-    traded: store.query<{ n: number }>('SELECT count(*) AS n FROM launches WHERE swaps >= 2')[0]!.n,
-    outcomes: Object.fromEntries(store.query<{ horizon: string; outcome: string; n: number }>('SELECT horizon, outcome, count(*) AS n FROM outcomes GROUP BY 1, 2').map(r => [`${r.horizon}:${r.outcome}`, r.n])),
-    funders: store.query<{ n: number }>('SELECT count(*) AS n FROM funders')[0]!.n,
-    historian: m.historian?.status() ?? null, funderQueue: m.funders?.pending ?? null, funderCounters: m.funders?.counters ?? null,
-  }));
+  app.get('/v1/memory', async (req, reply) => {
+    if (!memoryReadLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests; slow down.' });
+    return {
+      launches: store.query<{ n: number }>('SELECT count(*) AS n FROM launches')[0]!.n,
+      traded: store.query<{ n: number }>('SELECT count(*) AS n FROM launches WHERE swaps >= 2')[0]!.n,
+      outcomes: Object.fromEntries(store.query<{ horizon: string; outcome: string; n: number }>('SELECT horizon, outcome, count(*) AS n FROM outcomes GROUP BY 1, 2').map(r => [`${r.horizon}:${r.outcome}`, r.n])),
+      funders: store.query<{ n: number }>('SELECT count(*) AS n FROM funders')[0]!.n,
+      historian: m.historian?.status() ?? null, funderQueue: m.funders?.pending ?? null, funderCounters: m.funders?.counters ?? null,
+    };
+  });
 
   app.get<{ Params: { address: string } }>('/v1/deployers/:address', async (req, reply) => {
     if (!deployerLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many lookups. Try again in a minute.' });
@@ -101,7 +107,8 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
    * and it survived, is a hit; the reverse is a miss; Monitor and Info are not graded). cohort: per day, how launches with
    * no flags fared against all launches.
    */
-  app.get<{ Querystring: { kind?: string; cursor?: string } }>('/v1/scoreboard', async (req) => {
+  app.get<{ Querystring: { kind?: string; cursor?: string } }>('/v1/scoreboard', async (req, reply) => {
+    if (!memoryReadLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests; slow down.' });
     const kind = req.query.kind ?? 'calls', before = Number(req.query.cursor ?? Number.MAX_SAFE_INTEGER) || Number.MAX_SAFE_INTEGER;
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
     const refused = countLiveHoneypots();
@@ -159,7 +166,10 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
    * Public verification packet: aggregate tracking totals plus the latest block-pinned honeypot refusals with
    * explorer links and replay parameters so anyone can independently verify EKO's sell-check catches against RPC.
    */
-  app.get('/v1/proof', async () => {
+  app.get('/v1/proof', async (req, reply) => {
+    if (!memoryReadLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests; slow down.' });
+    const nowMs = Date.now();
+    if (proofCache && nowMs - proofCache.at < PROOF_CACHE_TTL_MS) return proofCache.body;
     const explorerBase = edge.chain.profile.explorerUrl.replace(/\/$/, '');
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
     const launchesTracked = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches`)[0]!.n;
@@ -217,7 +227,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
       ...m.trading.routers.map((address, i) => ({ role: i === 0 ? 'router' : `router_${i + 1}`, address, explorer: `${explorerBase}/address/${address}` })),
       { role: 'permit2', address: m.trading.permit2, explorer: `${explorerBase}/address/${m.trading.permit2}` },
     ] : [];
-    return {
+    const body = {
       chain: {
         key: edge.chain.profile.key,
         id: edge.chain.profile.id,
@@ -255,14 +265,18 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
       recentRefusals,
       recentDangerCatches,
     };
+    proofCache = { at: nowMs, body };
+    return body;
   });
 
   /**
    * The calibration table: for each measured feature at a point after launch, outcome rates by bucket. Thresholds are
    * refit from this (scripts/calibrate.ts prints it as a report).
    */
-  app.get<{ Querystring: { at?: string; horizon?: string; target?: string } }>('/v1/memory/calibration', async (req) =>
-    calibration(store, Number(req.query.at ?? 3600), req.query.horizon === '1h' ? '1h' : '24h', req.query.target === 'outcome' ? 'outcome' : 'halved'));
+  app.get<{ Querystring: { at?: string; horizon?: string; target?: string } }>('/v1/memory/calibration', async (req, reply) => {
+    if (!memoryReadLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests; slow down.' });
+    return calibration(store, Number(req.query.at ?? 3600), req.query.horizon === '1h' ? '1h' : '24h', req.query.target === 'outcome' ? 'outcome' : 'halved');
+  });
 }
 
 export const BUCKETS: Record<string, number[]> = {

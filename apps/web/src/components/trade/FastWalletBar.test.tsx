@@ -64,7 +64,7 @@ describe('FastWalletBar SSR states & claims compliance', () => {
   it('renders PIN creation form and plain-language note when setup is expanded', () => {
     const html = render(<FastWalletBar defaultSetupOpen />);
     expect(html).toContain('Encrypted locally in this browser. EKO never sees your key. Fund with small trench amounts only.');
-    expect(html).toContain('PIN (4+ characters)');
+    expect(html).toContain('PIN (8+ characters)');
     expect(html).toContain('Create fast wallet');
     assertNoForbiddenCopy(html);
   });

@@ -5,6 +5,7 @@ import { BUILD_NETWORK } from '../../lib/deployment';
 import {
   exportPrivateKey,
   fastWalletWithdrawEth,
+  MIN_PIN_LENGTH,
   useFastWallet,
 } from '../../lib/fastWallet';
 import { IconBolt, IconCheck, IconCopy, IconLock } from '../icons';
@@ -134,8 +135,8 @@ export function FastWalletBar({
     e.preventDefault();
     setSetupError(null);
     const trimmed = setupPin.trim();
-    if (trimmed.length < 4) {
-      setSetupError('PIN must be at least 4 characters.');
+    if (trimmed.length < MIN_PIN_LENGTH) {
+      setSetupError(`PIN must be at least ${MIN_PIN_LENGTH} characters.`);
       return;
     }
     if (setupConfirm.trim() !== trimmed) {
@@ -286,7 +287,7 @@ export function FastWalletBar({
               className="fwb-input"
               autoComplete="new-password"
               minLength={4}
-              placeholder="PIN (4+ characters)"
+              placeholder={`PIN (${MIN_PIN_LENGTH}+ characters)`}
               aria-label="Choose a PIN"
               value={setupPin}
               onChange={e => setSetupPin(e.target.value)}

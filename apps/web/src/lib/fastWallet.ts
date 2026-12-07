@@ -30,7 +30,10 @@ export const IDLE_LOCK_MS = 30 * 60_000;
 const PBKDF2_ITERATIONS = 250_000;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
-const MIN_PIN_LENGTH = 4;
+/** Minimum passphrase/PIN length for newly created fast-wallet vaults (resists offline GPU brute-force). */
+export const MIN_PIN_LENGTH = 8;
+/** Legacy floor for unlocking vaults created prior to the 8-character minimum so existing users are never locked out. */
+const LEGACY_UNLOCK_MIN_LENGTH = 4;
 const ETH_TRANSFER_GAS = 21_000n;
 const GAS_HEADROOM_NUM = 120n;
 const GAS_HEADROOM_DEN = 100n;
@@ -96,10 +99,10 @@ function getStorage(): Storage | null {
   }
 }
 
-function normalizePin(pin: string): string {
+function normalizePin(pin: string, minLength: number = MIN_PIN_LENGTH): string {
   const trimmed = pin.trim();
-  if (trimmed.length < MIN_PIN_LENGTH) {
-    throw new Error(`PIN must be at least ${MIN_PIN_LENGTH} characters.`);
+  if (trimmed.length < minLength) {
+    throw new Error(`PIN must be at least ${minLength} characters.`);
   }
   return trimmed;
 }
@@ -334,7 +337,7 @@ export const useFastWallet = create<FastWalletStore>((set, get) => ({
   async create(pin: string): Promise<Address> {
     set({ busy: true, error: null });
     try {
-      const normalized = normalizePin(pin);
+      const normalized = normalizePin(pin, MIN_PIN_LENGTH);
       const pk = generatePrivateKey();
       const account = privateKeyToAccount(pk);
       const vault = await encryptPrivateKey(pk, account.address, normalized);
@@ -361,7 +364,7 @@ export const useFastWallet = create<FastWalletStore>((set, get) => ({
   async unlock(pin: string): Promise<Address> {
     set({ busy: true, error: null });
     try {
-      const normalized = normalizePin(pin);
+      const normalized = normalizePin(pin, LEGACY_UNLOCK_MIN_LENGTH);
       const vault = readVault();
       if (!vault) {
         set({ hasVault: false, address: null, unlocked: false, enabled: false });
@@ -453,7 +456,7 @@ export const useFastWallet = create<FastWalletStore>((set, get) => ({
  * Never returns a key without re-authenticating the PIN.
  */
 export async function exportPrivateKey(pin: string): Promise<Hex> {
-  const normalized = normalizePin(pin);
+  const normalized = normalizePin(pin, LEGACY_UNLOCK_MIN_LENGTH);
   const vault = readVault();
   if (!vault) throw new Error('No fast wallet found in this browser.');
   const pk = await decryptPrivateKey(vault, normalized);
