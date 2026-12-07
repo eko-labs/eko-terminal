@@ -101,15 +101,28 @@ export default function Radar() {
   const pullStart = useRef<number | null>(null);
   const received = useRef(new Map<string, number>());
   const flashAt = useRef(new Map<string, number>()), selectionInitialized = useRef(false), pointed = useRef<string | null>(null), previousOrder = useRef<string[]>([]);
-  const snapshot = useCallback(async (signal?: AbortSignal, append = false, nextCursor?: string) => {
+  const snapshot = useCallback(async (signal?: AbortSignal, append = false, nextCursor?: string, background = false) => {
     setError(null);
     const query = new URLSearchParams();
     if(nextCursor) query.set('cursor', nextCursor);
     if(blueChipOnly) query.set('blueChip', 'true');
     try { const data = await fetchParsed(`${MOCKS ? '' : '/v2'}/radar${query.size ? `?${query}` : ''}`, RadarResponseSchema, { signal }); if (signal?.aborted) return;
       data.rows.forEach(rememberCoinIdentity);
-      const at = Date.now(); if (!append) received.current.clear(); for (const row of data.rows) if (!append || !received.current.has(row.address)) received.current.set(row.address, at);
-      setRows((old) => append ? [...old, ...data.rows.filter((c) => !old.some((r) => r.address === c.address))] : data.rows.map(row => retainCompactGuard(old.find(r=>r.address===row.address),row))); setTotals(data.guardTotals?.status === 'unavailable' ? null : data.totals ?? null); setCursor(data.cursor); setDelayed(data.delayedSec); setLastSeen(Date.now());
+      const at = Date.now(); if (!append && !background) received.current.clear(); for (const row of data.rows) if ((!append && !background) || !received.current.has(row.address)) received.current.set(row.address, at);
+      setRows((old) => {
+        if (append) return [...old, ...data.rows.filter((c) => !old.some((r) => r.address === c.address))];
+        // Background refresh updates rows in place so live viewing never shuffles rows out from under the reader.
+        if (background && old.length > 0) {
+          const fresh = new Map(data.rows.map((r) => [r.address, r]));
+          const updated = old.flatMap((prev) => {
+            const next = fresh.get(prev.address);
+            return next ? [retainCompactGuard(prev, next)] : [];
+          });
+          const seen = new Set(updated.map((r) => r.address));
+          return [...updated, ...data.rows.filter((r) => !seen.has(r.address))];
+        }
+        return data.rows.map(row => retainCompactGuard(old.find(r=>r.address===row.address),row));
+      }); setTotals(data.guardTotals?.status === 'unavailable' ? null : data.totals ?? null); setCursor(data.cursor); setDelayed(data.delayedSec); setLastSeen(Date.now());
     } catch (e) { if ((e as Error).name !== 'AbortError' && !isRateLimited(e)) setError((e as Error).message); } finally { if (!signal?.aborted) setLoading(false); }
   }, [blueChipOnly]);
   useEffect(() => installDither(), []);
@@ -121,7 +134,7 @@ export default function Radar() {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       ac?.abort();
       ac = new AbortController();
-      void snapshot(ac.signal);
+      void snapshot(ac.signal, false, undefined, true);
     }, wsState === 'open' ? 60_000 : 15_000);
     return () => { clearInterval(timer); ac?.abort(); };
   }, [wsState, snapshot]);
@@ -138,7 +151,7 @@ export default function Radar() {
       flashAt.current.set(event.data.address, at); changed[event.data.address] = at;
     }
     if (Object.keys(changed).length) setPulses((old) => ({ ...old, ...changed }));
-  }, () => snapshot()), [rt, snapshot]);
+  }, () => snapshot(undefined, false, undefined, true)), [rt, snapshot]);
   // Wide displays remember a close as well as a selection. Narrow displays only open after a tap.
   // Switching to a narrow display closes the panel once. Rows arriving later must not close a panel the visitor opened.
   useEffect(() => { if (!wide) { setSelected(null); selectionInitialized.current = false; } }, [wide]);
@@ -159,10 +172,22 @@ export default function Radar() {
   const positions = useRef(new Map<string, number>()), lastFlip = useRef(0);
   useLayoutEffect(() => {
     const at = performance.now(), nodes = listEl.current?.querySelectorAll<HTMLElement>('tr[data-address]');
+    const nextOrder = list.map((c) => c.address);
+    const prevOrder = previousOrder.current;
+    // Animate only when row order genuinely changed, using table-relative offsetTop (immune to page scrolling).
+    const orderChanged = prevOrder.length > 0 && (prevOrder.length !== nextOrder.length || prevOrder.some((a, i) => a !== nextOrder[i]));
+    const canFlip = orderChanged && at - lastFlip.current >= 2000 && !reducedMotion();
     const next = new Map<string, number>();
-    nodes?.forEach((node) => { const address = node.dataset.address!, y = node.getBoundingClientRect().top; next.set(address, y); const before = positions.current.get(address); if (before !== undefined && before !== y && at - lastFlip.current >= 2000 && !reducedMotion() && node.animate) node.animate([{ transform: `translateY(${before - y}px)` }, { transform: 'translateY(0)' }], { duration: 200, easing: 'ease-out' }); });
-    if (at - lastFlip.current >= 2000) lastFlip.current = at;
-    positions.current = next; previousOrder.current = list.map((c) => c.address);
+    nodes?.forEach((node) => {
+      const address = node.dataset.address!, y = node.offsetTop;
+      next.set(address, y);
+      const before = positions.current.get(address);
+      if (canFlip && before !== undefined && before !== y && node.animate) {
+        node.animate([{ transform: `translateY(${before - y}px)` }, { transform: 'translateY(0)' }], { duration: 200, easing: 'ease-out' });
+      }
+    });
+    if (canFlip) lastFlip.current = at;
+    positions.current = next; previousOrder.current = nextOrder;
   }, [list, density]);
   const rowHeight = density === 'compact' ? 44 : 62;
   const windowed = useRadarWindow(listEl, list.length, rowHeight);

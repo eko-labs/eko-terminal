@@ -23,13 +23,15 @@ import '../../pages/terminal/coin.css';
 import './simple.css';
 
 const answerFor = (r: RadarRow): Answer => answerOf({ level: r.verdict, pending: r.verdictPending, historyPartial: r.historyPartial, guard: r.guardV2 });
-/** An update that leaves out a row's trading counts keeps the last ones measured (they are refreshed with the list). */
+/** An update keeps missing trading counts and preserves existing row ranks so partial WS ticks do not shuffle the list. */
 function keepTrading(old: readonly RadarRow[], next: RadarRow[]): RadarRow[] {
   const before = new Map(old.map(r => [r.address, r]));
   return next.map(r => {
     const prev = before.get(r.address);
-    return prev && r.volume1hUsd === undefined && prev.volume1hUsd !== undefined && !r.unavailable?.includes('volume')
+    if (!prev) return r;
+    const kept = r.volume1hUsd === undefined && prev.volume1hUsd !== undefined && !r.unavailable?.includes('volume')
       ? { ...r, volume1hUsd: prev.volume1hUsd, trades1h: prev.trades1h, volumeBaselineUsd: prev.volumeBaselineUsd, volume24hUsd: prev.volume24hUsd, trades24h: prev.trades24h } : r;
+    return kept.rank === prev.rank ? kept : { ...kept, rank: prev.rank };
   });
 }
 const changeOf = (r: RadarRow) => (r.unavailable?.includes('change') ? null : r.change1hPct);

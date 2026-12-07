@@ -57,50 +57,56 @@ function freshTrades(trades: readonly Trade[], st: CoinCursor): Trade[] {
 
 /** Coarse lifecycle buckets matching the client's Quiet / Dead / Inactive thresholds so unchanged rows stay quiet. */
 const ageBucket = (ageSec: number) => ageSec < 300 ? 0 : ageSec < 3600 ? 1 : 2;
+/** Coarse percentage bucket (0.5% step) to suppress sub-display float jitter. */
+const fpPct = (v: number | undefined) => v === undefined ? '' : String(Math.round(v * 2));
 
-function radarFingerprint(r: RadarRow): string {
+function radarFingerprint(r: RadarRow, c: CoinState, hypeBucket: number | null): string {
+  const last = c.trades.at(-1);
   return [
     r.symbol.text,
     r.name.text,
     r.stage,
-    r.priceUsd,
-    r.change1hPct,
-    r.volume1hUsd ?? '',
+    hypeBucket ?? '',
+    c.trades.length,
+    last?.tx ?? '',
+    last?.priceHype ?? '',
+    c.netHype,
     r.trades1h ?? '',
-    r.marketCapUsd ?? '',
-    r.liquidityUsd,
+    fpPct(r.change1hPct),
     r.verdict,
     r.verdictPending ? 1 : 0,
     r.topPlaybook ?? '',
     r.sellCheck?.status ?? '',
     r.ekoScore?.value ?? '',
     r.flow.activity?.buyers ?? '',
-    r.curvePct ?? '',
-    r.graduationPct ?? '',
+    fpPct(r.curvePct),
+    fpPct(r.graduationPct),
     ageBucket(r.ageSec),
   ].join('|');
 }
 
-function pairFingerprint(r: PairRow): string {
+function pairFingerprint(r: PairRow, c: CoinState, hypeBucket: number | null): string {
+  const last = c.trades.at(-1);
   return [
     r.symbol.text,
     r.name.text,
     r.stage,
     r.column,
-    r.priceUsd,
-    r.change1hPct,
-    r.volume1hUsd ?? '',
+    hypeBucket ?? '',
+    c.trades.length,
+    last?.tx ?? '',
+    last?.priceHype ?? '',
+    c.netHype,
     r.trades1h ?? '',
-    r.marketCapUsd ?? '',
-    r.liquidityUsd,
+    fpPct(r.change1hPct),
     r.verdict,
     r.verdictPending ? 1 : 0,
     r.topPlaybook ?? '',
     r.sellCheck?.status ?? '',
     r.ekoScore?.value ?? '',
     r.buyers,
-    r.curvePct ?? '',
-    r.graduationPct ?? '',
+    fpPct(r.curvePct),
+    fpPct(r.graduationPct),
     ageBucket(r.ageSec),
   ].join('|');
 }
@@ -341,7 +347,7 @@ export async function registerRealtime(
       active.add(key);
       if (upserts >= MAX_UPSERTS_PER_TICK) continue;
       const row = radarRow(c, edge.assessment(c.token), ctx, i + 1);
-      const fp = radarFingerprint(row);
+      const fp = radarFingerprint(row, c, usdBucket(ctx.hypeUsd));
       const prev = radarPrev.get(key);
       if (!prev || prev.fp !== fp) {
         upserts++;
@@ -379,7 +385,7 @@ export async function registerRealtime(
         active.add(key);
         if (upserts >= MAX_UPSERTS_PER_TICK) continue;
         const row = pairRow(c, edge.assessment(c.token), ctx);
-        const fp = pairFingerprint(row);
+        const fp = pairFingerprint(row, c, usdBucket(ctx.hypeUsd));
         const prev = pairsPrev.get(key);
         if (!prev || prev.column !== row.column || prev.fp !== fp) {
           upserts++;

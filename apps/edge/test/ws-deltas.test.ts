@@ -271,4 +271,52 @@ describe('WebSocket delta streaming (radar & pairs)', () => {
     realtime.publish();
     expect(ctxSpy).not.toHaveBeenCalled();
   });
+
+  it('suppresses radar and pair row_upsert floods on minor native/USD oracle ticks while still emitting real trades', async () => {
+    let usd = 25;
+    let clock = 1_700_000_100_000;
+    const now = () => clock;
+    const rpc: Rpc = { request: async () => { throw new Error('no rpc'); } };
+    const tracker = new Tracker(rpc, registry);
+    tracker.head = 1000n;
+    const hype = new HypeUsd(async () => new Response(JSON.stringify({ HYPE: String(usd) })), 'https://price.test/info', 0);
+    await hype.get();
+    expect(hype.latest).toBe(25);
+    const edge = new Edge(tracker, rpc, registry, hype, { now });
+    const app = buildServer(edge);
+    apps.push(app);
+    const realtime = await registerRealtime(app, edge, { now });
+    await app.ready();
+
+    const coinA = makeCoin(20, { ts: 1_700_000_000 });
+    tracker.coins.set(coinA.token.toLowerCase(), coinA);
+
+    const { ws, drain } = await openSocket(app);
+    ws.send(JSON.stringify({ op: 'sub', ch: ['radar', 'pairs'] }));
+    await drain();
+
+    // Initial tick emits both channels.
+    realtime.publish();
+    const init = await drain();
+    expect(init.filter(m => m.t === 'ev' && m.kind === 'row_upsert')).toHaveLength(1);
+    expect(init.filter(m => m.t === 'ev' && m.kind === 'pair_upsert')).toHaveLength(1);
+
+    // Small 0.2% native/USD oracle jitter -> zero upserts on idle coin.
+    usd = 25.05;
+    await hype.get();
+    expect(hype.latest).toBe(25.05);
+    clock += 2500;
+    realtime.publish();
+    expect(await drain()).toEqual([]);
+
+    // Real trade on coinA -> emits immediately even if native/USD is flat.
+    coinA.trades.push({ ts: 1_700_000_104, block: 1002, tx: `0x${(9002).toString(16).padStart(64, '0')}` as Hex, sender: addr(0x5556), side: 'buy', hype: 0.05, tokens: 500, priceHype: 0.000101 });
+    clock += 2500;
+    realtime.publish();
+    const afterTrade = await drain();
+    expect(afterTrade.filter(m => m.t === 'ev' && m.kind === 'row_upsert')).toHaveLength(1);
+    expect(afterTrade.filter(m => m.t === 'ev' && m.kind === 'pair_upsert')).toHaveLength(1);
+
+    ws.terminate();
+  });
 });
