@@ -40,10 +40,15 @@ export interface HolderQualityOptions {
   buckets?: number;
 }
 
+export interface HolderQualitySummary {
+  totalHolders: number;
+  realHolders: number;
+  neverBoughtPct: number;
+}
+
 const pct1 = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 1000) / 10 : 0);
 
-/** Compute real vs dust holders, transfer-only holders, and a bucketed holder-count trend from cached state. */
-export function holderQuality(coin: CoinState, book: Positions, opts: HolderQualityOptions): HolderQuality {
+function computeHolderCounts(coin: CoinState, book: Positions, opts: { nativeUsd: number | null; thresholdUsd?: number }) {
   const active = book.wallets.filter(w => w.balance > 0n);
   const totalHolders = active.length;
 
@@ -75,15 +80,7 @@ export function holderQuality(coin: CoinState, book: Positions, opts: HolderQual
   const transferOnlyHolders = active.filter(w => w.buys === 0 && w.transferredIn > 0n).length;
   const transferOnlyPct = pct1(transferOnlyHolders, totalHolders);
 
-  const buckets = Math.max(1, Math.floor(opts.buckets ?? DEFAULT_TREND_BUCKETS));
-  const trend = holderTrend(coin, opts.excluded, opts.nowSec, buckets, totalHolders);
-  const asOfBlock = opts.asOfBlock ?? Math.max(coin.block, coin.flows.at(-1)?.block ?? 0, coin.trades.at(-1)?.block ?? 0);
-
   return {
-    version: 2,
-    coin: getAddress(coin.token),
-    asOfBlock,
-    history: book.history,
     totalHolders,
     realHolders,
     dustHolders,
@@ -92,6 +89,44 @@ export function holderQuality(coin: CoinState, book: Positions, opts: HolderQual
     transferOnlyPct,
     thresholdMode,
     thresholdUsd: resolvedThresholdUsd,
+  };
+}
+
+/** Lightweight pure helper for Radar rows: computes realHolders and neverBoughtPct without trend replay. */
+export function holderQualitySummary(
+  coin: CoinState,
+  book: Positions,
+  opts: { nativeUsd: number | null; thresholdUsd?: number },
+): HolderQualitySummary | undefined {
+  const counts = computeHolderCounts(coin, book, opts);
+  if (counts.totalHolders === 0) return undefined;
+  return {
+    totalHolders: counts.totalHolders,
+    realHolders: counts.realHolders,
+    neverBoughtPct: counts.transferOnlyPct,
+  };
+}
+
+/** Compute real vs dust holders, transfer-only holders, and a bucketed holder-count trend from cached state. */
+export function holderQuality(coin: CoinState, book: Positions, opts: HolderQualityOptions): HolderQuality {
+  const counts = computeHolderCounts(coin, book, opts);
+  const buckets = Math.max(1, Math.floor(opts.buckets ?? DEFAULT_TREND_BUCKETS));
+  const trend = holderTrend(coin, opts.excluded, opts.nowSec, buckets, counts.totalHolders);
+  const asOfBlock = opts.asOfBlock ?? Math.max(coin.block, coin.flows.at(-1)?.block ?? 0, coin.trades.at(-1)?.block ?? 0);
+
+  return {
+    version: 2,
+    coin: getAddress(coin.token),
+    asOfBlock,
+    history: book.history,
+    totalHolders: counts.totalHolders,
+    realHolders: counts.realHolders,
+    dustHolders: counts.dustHolders,
+    dustPct: counts.dustPct,
+    transferOnlyHolders: counts.transferOnlyHolders,
+    transferOnlyPct: counts.transferOnlyPct,
+    thresholdMode: counts.thresholdMode,
+    thresholdUsd: counts.thresholdUsd,
     trend,
   };
 }

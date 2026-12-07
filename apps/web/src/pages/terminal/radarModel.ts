@@ -93,11 +93,34 @@ export type RiskMode = 'safe' | 'balanced' | 'degen';
  */
 export const refused = (c: Pick<RadarRow, 'verdict' | 'sellCheck' | 'hardDanger'>, mode: RiskMode = 'balanced') =>
   c.sellCheck?.status === 'refused' || (c.verdict === 'danger' && (mode !== 'degen' || c.hardDanger === true));
-export const filterRows = (rows: readonly RadarRow[], show: string, stage: string, hideRefused = false, mode: RiskMode = 'balanced') => rows.filter((c) =>
+export interface RadarExtraFilters {
+  mcap?: 'any' | 'under50k' | '10k_250k' | 'over250k';
+  minRealHolders?: 0 | 25 | 100;
+  cleanHolders?: boolean;
+}
+const isTradeable = (c: RadarRow) =>
+  c.verdict !== 'danger' &&
+  !c.hardDanger &&
+  c.sellCheck?.status !== 'refused' &&
+  !c.unavailable?.includes('liquidity') &&
+  c.liquidityUsd >= 1000 &&
+  (c.trades1h !== undefined ? c.trades1h > 0 : (c.volume1hUsd === undefined || c.volume1hUsd > 0));
+const matchesMcap = (c: RadarRow, mcap?: RadarExtraFilters['mcap']) => {
+  if (!mcap || mcap === 'any') return true;
+  const mc = marketCapOf(c);
+  if (mc === undefined) return false;
+  if (mcap === 'under50k') return mc > 0 && mc < 50_000;
+  if (mcap === '10k_250k') return mc >= 10_000 && mc <= 250_000;
+  return mc >= 250_000;
+};
+export const filterRows = (rows: readonly RadarRow[], show: string, stage: string, hideRefused = false, mode: RiskMode = 'balanced', extra?: RadarExtraFilters) => rows.filter((c) =>
   !(hideRefused && refused(c, mode)) &&
-  (show === 'All' || (show === 'Hot' ? displayHeat(c) === 'hot' : show === 'Smart buyers' ? (c.smartBuyers ?? 0) > 0 : show === NO_FLAGS ? c.verdict === 'clear' && !isLifeless(noMatchLabel(c)) : c.verdict === show.toLowerCase())) &&
+  (show === 'All' || (show === 'Tradeable' ? isTradeable(c) : show === 'Hot' ? displayHeat(c) === 'hot' : show === 'Smart buyers' ? (c.smartBuyers ?? 0) > 0 : show === NO_FLAGS ? c.verdict === 'clear' && !isLifeless(noMatchLabel(c)) : c.verdict === show.toLowerCase())) &&
   // Curve and Migrated are a Pons coin's two stages; a coin that launched in a Uniswap pool has neither.
-  (stage === 'All' || (stage === 'Uniswap' ? c.launchpad !== 'pons' : c.launchpad === 'pons' && c.stage === (stage === 'Curve' ? 'curve' : 'graduated'))));
+  (stage === 'All' || (stage === 'Uniswap' ? c.launchpad !== 'pons' : c.launchpad === 'pons' && c.stage === (stage === 'Curve' ? 'curve' : 'graduated'))) &&
+  matchesMcap(c, extra?.mcap) &&
+  (!(extra?.minRealHolders && extra.minRealHolders > 0) || (c.realHolders ?? 0) >= extra.minRealHolders) &&
+  (!extra?.cleanHolders || c.neverBoughtPct === undefined || c.neverBoughtPct < 35));
 export function applyRadarEvents(rows: readonly RadarRow[], events: readonly ChannelEvent<'radar'>[]): RadarRow[] {
   let next = [...rows];
   for (const event of events) {

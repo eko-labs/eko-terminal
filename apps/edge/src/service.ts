@@ -13,6 +13,8 @@ import { rankCoins } from './rank.js';
 import { activityKey, usdBucket } from './memo.js';
 import type { DayTally, SavedProbe } from './probe-snapshot.js';
 import { countSmartBuyersByCoin } from './smart-wallets.js';
+import { holderQualitySummary } from './holder-quality.js';
+import { positions as positionsOf } from './positions.js';
 
 export interface EdgeOptions {
   /** Re-check a coin no more often than this (default 10 minutes; the first check runs as soon as it launches). */
@@ -100,9 +102,25 @@ export class Edge {
     return this.smartCountsCache.counts.get(token.toLowerCase());
   }
 
+  private readonly holderSummaryCache = new WeakMap<CoinState, { key: string; value: { realHolders: number; neverBoughtPct: number } | undefined }>();
+  private holderQualityFor(token: string): { realHolders: number; neverBoughtPct: number } | undefined {
+    const coin = this.tracker.coin(token);
+    if (!coin || coin.flows.length === 0) return undefined;
+    const key = `${activityKey(coin)}:${usdBucket(this.hype.latest)}`;
+    const hit = this.holderSummaryCache.get(coin);
+    if (hit?.key === key) return hit.value;
+    const excluded = this.chain.excluded(coin);
+    const book = positionsOf(coin, { excluded });
+    const summary = holderQualitySummary(coin, book, { nativeUsd: this.hype.latest });
+    const value = summary ? { realHolders: summary.realHolders, neverBoughtPct: summary.neverBoughtPct } : undefined;
+    this.holderSummaryCache.set(coin, { key, value });
+    return value;
+  }
+
   ctx(): ViewContext { return { nowSec: Math.floor(this.opts.now() / 1000), head: Number(this.tracker.head), hypeUsd: this.hype.latest, openMcapHype: this.tracker.openMcapHype,
     native: this.chain.profile.native, nearGradBps: this.chain.profile.nearGradBps, imageOf: this.opts.imageOf,
-    smartBuyersOf: (token: string) => this.smartBuyerCount(token) }; }
+    smartBuyersOf: (token: string) => this.smartBuyerCount(token),
+    holderQualityOf: (token: string) => this.holderQualityFor(token) }; }
   /** Reuse the verdict while its probe, activity, native/USD price bucket and time bucket hold. */
   assessment(token: string): Assessment | undefined {
     const k = token.toLowerCase(), probed = this.probes.get(k), coin = this.tracker.coins.get(k);

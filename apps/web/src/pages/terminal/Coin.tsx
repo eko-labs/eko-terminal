@@ -134,7 +134,7 @@ function CoinPage({address}:{address:string}){
    <button type="button" className="coin-evidence-cta" onClick={showEvidence}>{evidenceLabel}</button>
   </div>
  </header>
- <CoinGlance card={card} verdict={verdict} row={row} guard={headerGuard} onVerdict={showEvidence}/>
+ <CoinGlance coin={address} card={card} verdict={verdict} row={row} guard={headerGuard} onVerdict={showEvidence}/>
  </section>
  <div className="coin-guard-status">{guardData.failed?<p role="status">{guardData.card||guardData.assessment?GUARD_REFRESH_FAILED:GUARD_UNAVAILABLE} <button className="btn btn-sm" onClick={guardData.retry}>Retry Guard</button></p>:null}</div>
  <div className="coin-grid"><div className="coin-center">
@@ -147,7 +147,7 @@ function CoinPage({address}:{address:string}){
    {score&&<CoinScorePanel score={score}/>}
    <div className="coin-tabs"><Tabs tabs={tabs} value={tab} onChange={setTab} label="Coin details" id="coin-details"/></div>
    {activeValues.map((name,i)=><TabPanel key={name} id="coin-details" index={i} active={tab===name}>{name==='Overview'?<>{!!delay&&<span className="tag">Delayed ~{delay} s</span>}<TabSections tab="Overview" part="lead"/>{guardData.card?<>{verdict&&!primaryGuard&&<CoinVerdict verdict={verdict} identity={card?.identity} activity={verdictActivity??undefined} meta={card?.meta} evidenceOpen={evidence}/>}<GuardCard card={guardData.card} assessment={guardData.assessment??undefined} evidenceOpen={evidence}/></>:guardData.assessment?<GuardAssessment guard={guardData.assessment} evidenceOpen={evidence}/>:card&&verdict?<CoinOverview card={card} verdict={verdict} flows={data.flows} evidenceOpen={evidence} ownToken={ownToken} launchBurn={!!launch} ageSec={data.ageSec}/>:verdict?<CoinVerdict verdict={verdict} identity={card?.identity} activity={verdictActivity??undefined} meta={card?.meta} evidenceOpen={evidence}/>:<LedWait className="coin-card-skel" label="Loading coin card" size={24}/>}<TabSections tab="Overview" part="rest"/></>
-    :name==="Who's in"?<><TabSections tab="Who's in"/><section className="panel coin-section"><div className="panel-head coin-section-head"><h3>Holder quality</h3><span className="coin-section-sub">Real vs. dust &amp; airdropped holders</span></div><div className="panel-body"><HolderQualityPanel coin={address}/></div></section><section className="panel coin-section"><div className="panel-head coin-section-head"><h3>Pre-call check</h3><span className="coin-section-sub">Who loaded before a timestamp and sold after</span></div><div className="panel-body"><PreCallPanel coin={address}/></div></section></>
+    :name==="Who's in"?<><TabSections tab="Who's in"/><section id="coin-holder-quality" className="panel coin-section"><div className="panel-head coin-section-head"><h3>Holder quality</h3><span className="coin-section-sub">Real vs. dust &amp; airdropped holders</span></div><div className="panel-body"><HolderQualityPanel coin={address}/></div></section><section className="panel coin-section"><div className="panel-head coin-section-head"><h3>Pre-call check</h3><span className="coin-section-sub">Who loaded before a timestamp and sold after</span></div><div className="panel-body"><PreCallPanel coin={address}/></div></section></>
     :name==='Odds'?<TabSections tab="Odds"/>
     :name==='Flow'?<CoinFlowTab flows={data.flows} markers={markers} labelsUnavailable={labelsOff} nowSec={nowSec}/>
     :<CoinTrades markers={markers} flows={data.flows} labelsUnavailable={labelsOff}/>}</TabPanel>)}

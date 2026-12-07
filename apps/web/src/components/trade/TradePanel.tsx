@@ -26,6 +26,9 @@ import { useTradeExecution, type TradeAdapter } from './TradeContext';
 import { useWalletState } from '../../lib/walletState';
 import { WalletButton } from '../WalletSlot';
 import { TradeWalletVerification } from './TradeWalletVerification';
+import { FastWalletBar } from './FastWalletBar';
+import { useFastWallet } from '../../lib/fastWallet';
+import { BUILD_CHAIN_ID } from '../../lib/chain';
 import { useReconnecting } from '../../lib/useReconnecting';
 import { shortTokens, useHolding, useNativeBalance, usePositionPnl, type Holding, type PositionPnl } from './useHolding';
 import './trade-panel.css';
@@ -257,7 +260,10 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   // Selling is a share of the bag. Its dollar size follows from the holding and the price; 100% asks a little over the
   // bag so the edge sells exactly the balance (it caps a sell at the wallet's balance) and leaves no dust.
   const [sellPct, setSellPct] = useState(50), [heldAt, setHeldAt] = useState(0);
-  const signer = useWalletState(s => s.address) ?? wallet;
+  const fastEnabled = useFastWallet(s => s.enabled), fastUnlocked = useFastWallet(s => s.unlocked), fastAddress = useFastWallet(s => s.address);
+  const fastActive = fastEnabled && fastUnlocked && fastAddress ? fastAddress : null;
+  const connectedWallet = useWalletState(s => s.address) ?? wallet;
+  const signer = fastActive ?? connectedWallet;
   const holding = useHolding(coin, signer ?? undefined, display.priceUsd, heldAt);
   const balance = useNativeBalance(signer ?? undefined, heldAt);
   const pnl = usePositionPnl(coin, signer ?? undefined, display.priceUsd, nativeUsd ?? nativeLive, holding.tokens, heldAt);
@@ -285,7 +291,8 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   useEffect(() => { if (amountRequest) { setSide('buy'); setQuickPending(null); applyUsd(amountRequest.usd); } }, [amountRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (nativeLive && pendingUsd.current !== null) applyUsd(pendingUsd.current); }, [nativeLive]); // eslint-disable-line react-hooks/exhaustive-deps
   const execution = useTradeExecution();
-  const input: TradeQuoteRequest = { coin: coin as TradeQuoteRequest['coin'], side, amountUsd: side === 'sell' ? sellUsd : buyUsd, slippageBps: slippage, riskMode: mode, ...(wallet ? { account: wallet } : {}) };
+  const tradeAccount = fastActive ?? wallet;
+  const input: TradeQuoteRequest = { coin: coin as TradeQuoteRequest['coin'], side, amountUsd: side === 'sell' ? sellUsd : buyUsd, slippageBps: slippage, riskMode: mode, ...(tradeAccount ? { account: tradeAccount } : {}) };
   activeRequest.current = `${execution.adapter?.identity ?? ''}:${tradeRequestKey(input)}`;
   const quote = useTradeQuote(input, panel, visible && !execution.busy && !review && coinOk, display.antiSnipeEndsAt);
   useEffect(() => { if (quote.snapshot.quote) learnNativeUsd(quote.snapshot.quote); }, [quote.snapshot.quote]);
@@ -367,7 +374,7 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   // TODO(spec): CA-9 has no venue-link allowlist or per-wallet cap field. Do not trust quote.route.linkOut or parse caps from server prose; display the configured cap and current refusal.
   const modeSwitch = modes.length > 0 && <div className="tp-modes" role="radiogroup" aria-label="Trade with">{[null, ...modes.map(m => m.label)].map(l => <button type="button" role="radio" key={l ?? 'real'} aria-checked={modeLabel === l} onClick={() => setModeLabel(l)}>{l ?? 'Real'}</button>)}</div>;
   if (altMode) { const Alt = altMode.panel; return <div data-tour="trade" className="tpanel guarded-trade-panel" ref={panel}>{modeSwitch}<Suspense fallback={null}><Alt coin={coin} {...(symbol ? { symbol } : {})} {...(display.priceUsd !== undefined ? { priceUsd: display.priceUsd } : {})} back={() => setModeLabel(null)} /></Suspense></div>; }
-  return <div data-tour="trade" className={`tpanel guarded-trade-panel${prefs.quick && side === 'buy' ? ' tp-quick-on' : ''}`} ref={panel}>{modeSwitch}<TradePanelView amountNote={amountNote} gate={gate} tier={tier} phase={config?.phase} {...display} busy={execution.busy} confirm={confirm} result={displayedResult} verification={visible ? execution.adapter?.verification : undefined}
+  return <div data-tour="trade" className={`tpanel guarded-trade-panel${prefs.quick && side === 'buy' ? ' tp-quick-on' : ''}`} ref={panel}>{modeSwitch}<FastWalletBar mainWallet={connectedWallet ?? undefined} chainId={BUILD_CHAIN_ID} rpcUrl={config?.chain?.publicRpcUrl ?? BUILD_NETWORK.publicRpcUrl} nativeSymbol={native} /><TradePanelView amountNote={amountNote} gate={gate} tier={tier} phase={config?.phase} {...display} busy={execution.busy} confirm={confirm} result={displayedResult} verification={visible ? execution.adapter?.verification : undefined}
     pnl={pnl}
     emergencyExit={() => { reset(); setQuickPending(null); setQuickMsg(null); setSellPct(100); setSide('sell'); }}
     changeSide={v => { reset(); setQuickPending(null); setQuickMsg(null); setSide(v); }} changeAmount={v => { reset(); setQuickPending(null); setQuickMsg(null); setAmount(v === '' ? NaN : Number(v)); }} changeSlippage={v => { reset(); setSlippage(v === '' ? NaN : Math.round(Number(v) * 100)); }}

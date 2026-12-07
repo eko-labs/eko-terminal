@@ -2,8 +2,12 @@
 
 All notable changes to the live EKO deployment (`https://ekoterminal.com`, Robinhood Chain `4663`) are documented in this file.
 
-## 2026-12-06 — Trench Analytics, Hardening, CSP & Discovery
+## 2026-12-06 — Fast Wallet, Tradeable Radar, Coin Glance, Multi-Chain Registry & Trench Analytics
 
+- **1-Click Tradeable Radar & holder filters:** Attached `realHolders` and `neverBoughtPct` summaries to Radar rows and added the 1-click **Tradeable** preset (hiding Danger coins, `< $1K` liquidity, and zero-trade coins), market-cap buckets, min real-holders chips (`25+`/`100+`), and **Clean holders (`< 35%` never-bought)** toggle.
+- **Above-the-fold Coin glance tiles:** Added live **Real holders** (with never-bought badge) and **Top 5 P&L** (realized vs. paper split) tiles directly in the Coin header glance strip, scrolling straight to **Who's in**.
+- **Client-side encrypted Fast Wallet (session burner):** Added an opt-in browser-only Fast Wallet in the trade panel encrypted with Web Crypto `PBKDF2-SHA256` (`250,000` iterations) + `AES-GCM-256`, memory-only unlocked key with 30-minute idle auto-lock, 1-click zero-popup guarded execution and local SIWE sign-in, PIN-gated export, and 1-click ETH withdrawal back to the connected main wallet. Zero server custody; no plaintext keys are persisted.
+- **Pluggable multi-chain adapter registry:** Added `ChainRegistry` in `apps/edge/src/chains/registry.ts` and an adapter extension guide (`apps/edge/src/chains/README.md`) so future chains register cleanly without modifying core engine files.
 - **Holder quality (`/v2/coins/:address/holder-quality`):** Added pure on-chain real (`≥ $10`) vs. dust (`< $10`) vs. never-bought/transferred-in holder breakdown and 24-point growth sparkline in the Coin **Who's in** tab (`e02f069`).
 - **Top Traders Realized vs. Paper P&L (`/v2/coins/:address/top-traders`):** Enabled `top_traders` live on Robinhood Chain and added the **Cashed out vs. On paper** summary bar and per-trader realized/unrealized P&L columns (`e02f069`).
 - **Pre-call check (`/v2/coins/:address/precall`):** Added on-chain timestamp scanner on `/scan/:id` and Coin **Who's in** showing wallets that bought before a timestamp and sold after (`e02f069`).

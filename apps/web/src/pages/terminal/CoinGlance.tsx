@@ -1,9 +1,80 @@
+import { useEffect, useState } from 'react';
+import { z } from 'zod';
 import type { CoinCard, RadarRow, Verdict } from '@eko/shared';
 import { GlanceTile, type GlanceTone } from '../../components/GlanceTile';
 import { GlanceRow } from '../../components/coinSlots';
+import { fetchParsed } from '../../lib/api';
+import { formatCompactUsd } from '../../lib/format';
 import { exitMeasured, sellCheckNotAvailable, sellCheckOf } from '../../lib/sellCheck';
+import { useShell } from '../../store/shell';
+import { HolderQualitySchema, holderQualityPath, type HolderQuality } from './HolderQualityPanel';
 import { playbookName, usd } from './radarModel';
 import { PARTLY_CHECKED } from '../../copy/availability';
+
+/** Minimal schema for GET /v2/coins/:address/top-traders?limit=5 (kept self-contained so core never imports a feature folder). */
+const GlanceAmountSchema = z.object({ native: z.number(), usd: z.number().nullable() });
+const TopTradersGlanceSchema = z.object({
+  native: z.string().max(8),
+  unpriced: z.enum(['quote_not_converted', 'no_price']).optional(),
+  traders: z.array(z.object({ realized: GlanceAmountSchema, unrealized: GlanceAmountSchema })),
+});
+export type TopTradersGlanceData = z.infer<typeof TopTradersGlanceSchema>;
+
+const TOP_TRADERS_GLANCE_LIMIT = 5;
+const CACHE_TTL_MS = 20_000;
+const CACHE_MAX = 30;
+interface CacheEntry<T> { value: T; at: number }
+const hqCache = new Map<string, CacheEntry<HolderQuality>>();
+const ttCache = new Map<string, CacheEntry<TopTradersGlanceData>>();
+
+function cacheGet<T>(cache: Map<string, CacheEntry<T>>, key: string): T | null {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL_MS) { cache.delete(key); return null; }
+  return hit.value;
+}
+function cacheSet<T>(cache: Map<string, CacheEntry<T>>, key: string, value: T): void {
+  if (cache.has(key)) cache.delete(key);
+  else if (cache.size >= CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { value, at: Date.now() });
+}
+
+function compactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(Math.round(n));
+}
+
+function glanceMoney(a: { native: number; usd: number | null }, native: string, signed = false): string {
+  const sign = signed && (a.usd ?? a.native) > 0 ? '+' : '';
+  if (a.usd !== null) return `${sign}${formatCompactUsd(a.usd)}`;
+  const n = Math.abs(a.native) >= 100 ? Math.round(a.native).toLocaleString('en-US') : String(Number(a.native.toPrecision(3)));
+  return `${sign}${n} ${native}`;
+}
+
+const cleanZero = (n: number) => (n === 0 ? 0 : n);
+const roundUsd = (n: number) => cleanZero(Math.round(n * 100) / 100);
+
+function sumTopPnl(traders: readonly { realized: { native: number; usd: number | null }; unrealized: { native: number; usd: number | null } }[], limit: number) {
+  const slice = traders.slice(0, limit);
+  const hasUsd = slice.length > 0 && slice.every(t => t.realized.usd !== null && t.unrealized.usd !== null);
+  let realizedNative = 0, unrealizedNative = 0, realizedUsd = 0, unrealizedUsd = 0;
+  for (const t of slice) {
+    realizedNative += t.realized.native;
+    unrealizedNative += t.unrealized.native;
+    if (hasUsd) {
+      realizedUsd += t.realized.usd!;
+      unrealizedUsd += t.unrealized.usd!;
+    }
+  }
+  return {
+    realized: { native: cleanZero(realizedNative), usd: hasUsd ? roundUsd(realizedUsd) : null },
+    unrealized: { native: cleanZero(unrealizedNative), usd: hasUsd ? roundUsd(unrealizedUsd) : null },
+  };
+}
 
 /**
  * The coin page's glance row: what a trader takes in within two seconds, before the chart. The page's own tiles are the
@@ -83,9 +154,81 @@ export function activityGlance(row: RadarRow | null | undefined): { value: strin
   return { value: usd(v), line: [trades !== undefined ? `${trades} ${trades === 1 ? 'trade' : 'trades'}` : null, pace].filter(Boolean).join(' · '), tone: 'neutral' };
 }
 
-export function CoinGlance({ card, verdict, row, guard }: { card: CoinCard | null | undefined; verdict: Verdict | null | undefined; row?: RadarRow | null; guard?: unknown; onVerdict: () => void }) {
+/** Real holders above the dust cutoff, with the never-bought and dust shares beside it. */
+export function realHoldersGlance(hq: HolderQuality | null | undefined): { value: string; line: string; tone: GlanceTone } | null {
+  if (!hq || hq.totalHolders === 0) return null;
+  const value = compactCount(hq.realHolders);
+  const total = compactCount(hq.totalHolders);
+  const threshold = hq.thresholdMode === 'supply_pct' && hq.thresholdUsd === null
+    ? '0.01% of supply'
+    : `$${hq.thresholdUsd ?? 10}`;
+  const line = hq.transferOnlyPct === 0 && hq.dustPct === 0
+    ? `of ${total} total · all bought ≥${threshold}`
+    : `${Math.round(hq.transferOnlyPct)}% never bought · ${Math.round(hq.dustPct)}% dust`;
+  const tone: GlanceTone = hq.transferOnlyPct >= 60 || hq.dustPct >= 60
+    ? 'bad'
+    : hq.transferOnlyPct >= 35 || hq.dustPct >= 40
+      ? 'watch'
+      : 'good';
+  return { value, line, tone };
+}
+
+/** Top 5 traders' cashed-out vs. on-paper P&L, warning when unrealized overhang outweighs realized profit. */
+export function topTradersGlance(tt: TopTradersGlanceData | null | undefined): { value: string; line: string; tone: GlanceTone } | null {
+  if (!tt || tt.unpriced || tt.traders.length === 0) return null;
+  const count = Math.min(TOP_TRADERS_GLANCE_LIMIT, tt.traders.length);
+  const split = sumTopPnl(tt.traders, TOP_TRADERS_GLANCE_LIMIT);
+  const value = `${glanceMoney(split.realized, tt.native, true)} cashed`;
+  const line = `${glanceMoney(split.unrealized, tt.native, true)} on paper (top ${count})`;
+  const tone: GlanceTone = split.unrealized.native > 0 && split.unrealized.native > Math.max(0, split.realized.native) * 2
+    ? 'watch'
+    : split.realized.native > 0
+      ? 'good'
+      : 'neutral';
+  return { value, line, tone };
+}
+
+export function CoinGlance({ coin, card, verdict, row, guard }: { coin?: string; card: CoinCard | null | undefined; verdict: Verdict | null | undefined; row?: RadarRow | null; guard?: unknown; onVerdict: () => void }) {
   card = card ?? undefined; verdict = verdict ?? undefined;
+  const topTradersOn = useShell(s => !!s.config?.flags.top_traders);
+  const coinKey = coin?.toLowerCase();
+  const [hq, setHq] = useState<HolderQuality | null>(() => (coinKey ? cacheGet(hqCache, coinKey) : null));
+  const [tt, setTt] = useState<TopTradersGlanceData | null>(() => (coinKey && topTradersOn ? cacheGet(ttCache, coinKey) : null));
+
+  useEffect(() => {
+    if (!coin || !coinKey || typeof fetch !== 'function') { setHq(null); return; }
+    const cached = cacheGet(hqCache, coinKey);
+    if (cached) { setHq(cached); return; }
+    setHq(null);
+    const ac = new AbortController();
+    void fetchParsed(holderQualityPath(coin), HolderQualitySchema, { signal: ac.signal, background: true })
+      .then(data => {
+        if (ac.signal.aborted) return;
+        cacheSet(hqCache, coinKey, data);
+        setHq(data);
+      })
+      .catch(() => { /* silent: never break the glance bar */ });
+    return () => ac.abort();
+  }, [coin, coinKey]);
+
+  useEffect(() => {
+    if (!coin || !coinKey || !topTradersOn || typeof fetch !== 'function') { setTt(null); return; }
+    const cached = cacheGet(ttCache, coinKey);
+    if (cached) { setTt(cached); return; }
+    setTt(null);
+    const ac = new AbortController();
+    void fetchParsed(`/v2/coins/${coin}/top-traders?limit=${TOP_TRADERS_GLANCE_LIMIT}`, TopTradersGlanceSchema, { signal: ac.signal, background: true })
+      .then(data => {
+        if (ac.signal.aborted) return;
+        cacheSet(ttCache, coinKey, data);
+        setTt(data);
+      })
+      .catch(() => { /* silent: never break the glance bar */ });
+    return () => ac.abort();
+  }, [coin, coinKey, topTradersOn]);
+
   const v = verdictGlance(verdict), sell = sellGlance(card), backing = backingGlance(card, row), activity = activityGlance(row), owner = ownerGlance(card);
+  const realHolders = realHoldersGlance(hq), topTraders = topTradersOn ? topTradersGlance(tt) : null;
   // A coin EKO joined late has no holder count: its Top 10 tile would only say "Not checked", so a measured stat takes its place.
   const holders = card?.meta?.supply?.flags?.includes('history_partial') ? null : holdersGlance(card);
   const loading = !card && !verdict && !guard;
@@ -99,7 +242,11 @@ export function CoinGlance({ card, verdict, row, guard }: { card: CoinCard | nul
     // An owner who can still mint, pause or block moves up among the first stats; one who cannot sits last.
     ...(owner ? [{ order: owner.tone === 'bad' ? 12 : 75, node: <GlanceTile label="Owner powers" value={owner.value} line={owner.line} tone={owner.tone}
       target={{ tab: 'Overview', section: 'coin-owner' }} /> }] : []),
+    ...(realHolders ? [{ order: 55, node: <GlanceTile label="Real holders" value={realHolders.value} line={realHolders.line} tone={realHolders.tone}
+      target={{ tab: "Who's in", section: 'coin-holder-quality' }} /> }] : []),
     ...(holders || loading ? [{ order: 60, node: <GlanceTile label="Top 10 hold" value={holders?.value ?? ''} line={holders?.line} tone={holders?.tone ?? 'neutral'} loading={loading} {...(holders?.gauge !== undefined ? { gauge: holders.gauge } : {})}
       target={{ tab: 'Overview', section: 'coin-supply' }} /> }] : []),
+    ...(topTraders ? [{ order: 65, node: <GlanceTile label="Top 5 P&L" value={topTraders.value} line={topTraders.line} tone={topTraders.tone}
+      target={{ tab: "Who's in", section: 'top-traders' }} /> }] : []),
   ]} />;
 }

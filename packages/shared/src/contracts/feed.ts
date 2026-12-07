@@ -56,6 +56,10 @@ export const CoinSummarySchema = z.object({
   ekoScore: EkoScoreSchema.optional(),
   // TODO(spec): additive. Repeat early-buyer count (wallets with 2+ qualifying early entries that bought this coin); omitted when 0.
   smartBuyers: z.number().int().nonnegative().optional(),
+  // TODO(spec): additive. Active holders holding >= $10 (or >= 0.01% supply when USD price is unavailable).
+  realHolders: z.number().int().nonnegative().optional(),
+  // TODO(spec): additive. Percentage of active holders who received tokens only via transfer/airdrop (0 buys).
+  neverBoughtPct: z.number().min(0).max(100).optional(),
 });
 export type CoinSummary = z.infer<typeof CoinSummarySchema>;
 export const RadarRowSchema = CoinSummarySchema.extend({

@@ -1,0 +1,313 @@
+/* Fast wallet collapsible control strip — designed to sit cleanly above Buy / Sell inside TradePanel.
+   Uses Desk tokens from styles/tokens.css; zero clutter when collapsed. */
+
+.fwb {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  background: var(--plate);
+  border: 1px solid var(--rule2);
+  border-radius: var(--r2);
+  font: var(--type-meta);
+  color: var(--ink2);
+}
+
+.fwb.fwb-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--rule2));
+  background: color-mix(in srgb, var(--accent) 5%, var(--plate));
+}
+
+.fwb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fwb-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink2);
+  font: 500 12px/1.2 var(--sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fwb-title svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.fwb-addr-inline {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.fwb-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.fwb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink2);
+  font: 500 11px/1 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fwb-btn:hover:not(:disabled) {
+  border-color: var(--btn-edge-hi);
+  background: var(--btn-hover);
+  color: var(--ink);
+}
+
+.fwb-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.fwb-btn-primary {
+  background: var(--btn-sel);
+  border-color: var(--btn-edge-hi);
+  color: var(--lit);
+}
+
+.fwb-btn-primary:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.fwb-btn-danger {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.fwb-btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-ink);
+}
+
+.fwb-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--rule2);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px/1 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fwb-switch:hover {
+  color: var(--ink);
+  border-color: var(--btn-edge-hi);
+}
+
+.fwb-switch[aria-checked='true'] {
+  background: var(--dither-ink) 0 0 / var(--dither-size), var(--accent);
+  border-color: var(--accent);
+  color: var(--brand-ink);
+}
+
+.fwb-switch-pill {
+  padding: 2px 4px;
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--muted);
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fwb-switch[aria-checked='true'] .fwb-switch-pill {
+  background: var(--brand-ink);
+  color: var(--accent);
+}
+
+.fwb-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+  font: var(--type-meta);
+  color: var(--muted);
+}
+
+.fwb-bal {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.fwb-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--rule2);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  font: 500 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.fwb-copy:hover {
+  color: var(--lit);
+  border-color: var(--btn-edge-hi);
+}
+
+.fwb-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.fwb-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r1);
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 12px/1 var(--mono);
+}
+
+.fwb-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.fwb-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.fwb-note {
+  margin: 0;
+  font: var(--type-meta);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.fwb-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.fwb-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fwb-label {
+  font: var(--type-label);
+  letter-spacing: var(--type-label-ls);
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.fwb-key-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--rule2);
+  border-radius: var(--r1);
+  background: var(--bg);
+}
+
+.fwb-key-code {
+  margin: 0;
+  font: 500 11px/1.4 var(--mono);
+  color: var(--lit);
+  word-break: break-all;
+  user-select: all;
+}
+
+.fwb-err {
+  margin: 4px 0 0;
+  font: var(--type-meta);
+  font-size: 11px;
+  color: var(--danger);
+}
+
+.fwb-ok {
+  margin: 4px 0 0;
+  font: var(--type-meta);
+  font-size: 11px;
+  color: var(--lit);
+  overflow-wrap: anywhere;
+}
+
+.fwb-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-radius: var(--r1);
+  background: var(--danger-bg);
+}
+
+.fwb-confirm p {
+  margin: 0;
+  font: var(--type-meta);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.fwb :is(button, input):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .fwb-btn,
+  .fwb-switch,
+  .fwb-copy,
+  .fwb-input {
+    min-height: 36px;
+    height: 36px;
+  }
+}

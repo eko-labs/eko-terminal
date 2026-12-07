@@ -16,7 +16,7 @@ import { reducedMotion } from '../../lib/phosphor';
 import { useUi } from '../../store/ui';
 import { useShell } from '../../store/shell';
 import { Link } from '../../lib/Link';
-import { COLUMNS, COLUMNS_KEY, hiddenColumnClasses, noMatchLabel, parseColumns, type ColumnId, retainCompactGuard, sortAvailable, ascending, applyRadarEvents, currentAgeSec, filterRows, heatScore, RadarResponseSchema, receivedAt, scanDelayed, SORTS, sortRows, type Sort, hottest, type HotWindow } from './radarModel';
+import { COLUMNS, COLUMNS_KEY, hiddenColumnClasses, noMatchLabel, parseColumns, type ColumnId, type RadarExtraFilters, retainCompactGuard, sortAvailable, ascending, applyRadarEvents, currentAgeSec, filterRows, heatScore, RadarResponseSchema, receivedAt, scanDelayed, SORTS, sortRows, type Sort, hottest, type HotWindow } from './radarModel';
 import { serverNow } from '../../lib/clock';
 import { CoinInspector, TradePanel } from './RadarDrawers';
 import { HeatLegend, HotStrip, RadarRowView } from './RadarListParts';
@@ -39,6 +39,18 @@ function SortTh({ value, sort, setSort, className, children, disabled = false, t
 }
 const HIDE_REFUSED_KEY = 'eko.radar.hideRefused';
 const HOT_WINDOW_KEY = 'eko.radar.hotWindow';
+const SHOW_OPTIONS = ['All', 'Tradeable', 'Hot', NO_FLAGS, 'Monitor', 'Danger', 'Smart buyers'] as const;
+const MCAP_OPTIONS = [
+  { value: 'any', label: 'Any' },
+  { value: 'under50k', label: '<$50K' },
+  { value: '10k_250k', label: '$10K–$250K' },
+  { value: 'over250k', label: '$250K+' },
+] as const;
+const REAL_HOLDERS_OPTIONS = [
+  { value: '0', label: 'Any' },
+  { value: '25', label: '25+' },
+  { value: '100', label: '100+' },
+] as const;
 /** The Columns menu: tick the optional columns to show. Saved on this device. */
 function ColumnPicker({ columns, setColumns }: { columns: ColumnId[]; setColumns: (next: ColumnId[]) => void }) {
   const ref = useRef<HTMLDetailsElement>(null);
@@ -60,6 +72,15 @@ export default function Radar() {
   const [rows, setRows] = useState<RadarRow[]>([]), [cursor, setCursor] = useState<string | null>(null), [delayed, setDelayed] = useState(0);
   const [loading, setLoading] = useState(true), [error, setError] = useState<string | null>(null);
   const [show, setShow] = useState('All'), [stage, setStage] = useState('All'), [sort, setSort] = useState<ListSort>('Rank');
+  const [mcapFilter, setMcapFilter] = useState<NonNullable<RadarExtraFilters['mcap']>>('any');
+  const [minRealHolders, setMinRealHolders] = useState<NonNullable<RadarExtraFilters['minRealHolders']>>(0);
+  const [cleanHolders, setCleanHolders] = useState(false);
+  const hasExtraFilters = mcapFilter !== 'any' || minRealHolders > 0 || cleanHolders;
+  const extraFilters = useMemo<RadarExtraFilters | undefined>(
+    () => hasExtraFilters ? { mcap: mcapFilter, minRealHolders, cleanHolders } : undefined,
+    [hasExtraFilters, mcapFilter, minRealHolders, cleanHolders],
+  );
+  const resetExtraFilters = () => { setMcapFilter('any'); setMinRealHolders(0); setCleanHolders(false); };
   const cols = useCoinRowPlaces();
   const [hotWindow, setHotWindow] = useState<HotWindow>(() => {
     try { return localStorage.getItem(HOT_WINDOW_KEY) === '24h' ? '24h' : '1h'; } catch { return '1h'; }
@@ -129,12 +150,12 @@ export default function Radar() {
   const close = useCallback(() => { setSelected(null); if (wide) { try { localStorage.setItem(rememberKey, 'none'); } catch { /* optional */ } } requestAnimationFrame(() => { const back = returnTo.current; if (back?.isConnected) back.focus(); else listEl.current?.querySelector<HTMLButtonElement>('[data-pick]')?.focus(); }); }, [wide]);
   useEffect(() => { if (!selected || tradeRow) return; const key = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.info-pop')) { e.preventDefault(); close(); } }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [selected, close, tradeRow]);
   const list = useMemo(() => {
-    const shown = filterRows(rows.filter(r => !blueChipOnly || r.blueChip?.member), show, stage, hideRefused, riskMode), col = isColSort(sort) ? cols.find(c => `col:${c.id}` === sort) : undefined;
+    const shown = filterRows(rows.filter(r => !blueChipOnly || r.blueChip?.member), show, stage, hideRefused, riskMode, extraFilters), col = isColSort(sort) ? cols.find(c => `col:${c.id}` === sort) : undefined;
     const next = col ? sortByPlace(shown, col.value) : sortRows(shown, isColSort(sort) ? 'Rank' : sort, received.current), pinned = pointed.current;
     const oldIndex = pinned ? previousOrder.current.indexOf(pinned) : -1, newIndex = next.findIndex((c) => c.address === pinned);
     if (oldIndex >= 0 && newIndex >= 0 && oldIndex !== newIndex) { const [row] = next.splice(newIndex, 1); next.splice(Math.min(oldIndex, next.length), 0, row); }
     return next;
-  }, [rows, show, stage, sort, hideRefused, riskMode, blueChipOnly, cols]);
+  }, [rows, show, stage, sort, hideRefused, riskMode, blueChipOnly, cols, extraFilters]);
   const positions = useRef(new Map<string, number>()), lastFlip = useRef(0);
   useLayoutEffect(() => {
     const at = performance.now(), nodes = listEl.current?.querySelectorAll<HTMLElement>('tr[data-address]');
@@ -169,7 +190,7 @@ export default function Radar() {
     <div className="sec-head"><h2>All coins</h2><span className="sub num">{list.length} of {rows.length}</span><div className="end"><span className="toolbar-live" role="status"><span className={`sb-dot${stale ? ' stale' : ''}`} />{isDelayed ? `Delayed ~${delayed || 60} s` : stale ? 'Stale' : 'Live'} · updated {seen}s ago</span><Seg options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} value={density} onChange={(value) => setUi({ density: value === 'compact' ? 'compact' : 'comfortable' })} label="Row density" /></div></div>
     <div className="toolbar">
       {blueChipEnabled && <label><input type="checkbox" checked={blueChipOnly} onChange={e=>{setCursor(null);setBlueChipOnly(e.target.checked);}} /> Blue chip</label>}
-      <Seg options={['All', 'Hot', NO_FLAGS, 'Monitor', 'Danger', 'Smart buyers']} value={show} onChange={setShow} label="Show" />
+      <Seg options={SHOW_OPTIONS} value={show} onChange={setShow} label="Show" />
       <i className="toolbar-div" aria-hidden="true" />
       <Seg options={['All', 'Curve', 'Migrated', 'Uniswap']} value={stage} onChange={setStage} label="Stage" />
       <i className="toolbar-div" aria-hidden="true" />
@@ -178,6 +199,23 @@ export default function Radar() {
         <label className="toolbar-sort"><span className="muted">Sort</span><select className="select" value={sort} onChange={(e) => setSort(e.target.value as ListSort)}>{SORTS.filter((s) => sortAvailable(rows,s)).map((s) => <option key={s}>{s}</option>)}{cols.map((c) => <option key={c.id} value={`col:${c.id}`}>{c.label}</option>)}</select></label>
         <ColumnPicker columns={columns} setColumns={setColumns} />
       </div>
+    </div>
+    <div className="radar-filters" role="region" aria-label="Additional filters">
+      <div className="radar-filter-group">
+        <span className="radar-filter-label">MCap</span>
+        <Seg options={MCAP_OPTIONS} value={mcapFilter} onChange={(v) => setMcapFilter(v as NonNullable<RadarExtraFilters['mcap']>)} label="Market cap filter" />
+      </div>
+      <i className="toolbar-div" aria-hidden="true" />
+      <div className="radar-filter-group">
+        <span className="radar-filter-label">Real holders</span>
+        <Seg options={REAL_HOLDERS_OPTIONS} value={String(minRealHolders)} onChange={(v) => setMinRealHolders(Number(v) as NonNullable<RadarExtraFilters['minRealHolders']>)} label="Minimum real holders" />
+      </div>
+      <i className="toolbar-div" aria-hidden="true" />
+      <button type="button" className="radar-filter-toggle" aria-pressed={cleanHolders} onClick={() => setCleanHolders((v) => !v)}>
+        <span className="radar-filter-dot" aria-hidden="true" />
+        Clean holders (&lt;35% never bought)
+      </button>
+      {hasExtraFilters && <button type="button" className="btn btn-sm radar-filter-reset" onClick={resetExtraFilters}>Reset filters</button>}
     </div>
     {/* TODO(spec): RadarRow has topPlaybook but no match confidence; show confidence only after CoinCard supplies it. */}
     {error && <div className="radar-error" role="alert">{error} <button className="btn" onClick={() => void snapshot()}>Retry</button></div>}

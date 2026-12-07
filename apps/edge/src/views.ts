@@ -19,6 +19,8 @@ export interface ViewContext { nowSec: number; head: number; hypeUsd: number | n
   imageOf?: (address: string) => string | undefined;
   /** Repeat early-buyer count for a coin (omitted when 0 or unavailable). */
   smartBuyersOf?: (token: string) => number | undefined;
+  /** Lightweight holder quality summary for a coin (omitted when unavailable or zero holders). */
+  holderQualityOf?: (token: string) => { realHolders: number; neverBoughtPct: number } | undefined;
   /** Base of the graduation line for launchpads without one (Tracker.openMcapHype). */
   openMcapHype?: number;
   /** The native coin's symbol (default HYPE). */
@@ -105,7 +107,13 @@ function scoreOf(c: CoinState, a: Assessment | undefined, ctx: ViewContext, s: C
 export function coinSummary(c: CoinState, a: Assessment | undefined, ctx: ViewContext): CoinSummary {
   const summary = baseSummary(c, a, ctx), score = scoreOf(c, a, ctx, summary);
   const smartBuyers = ctx.smartBuyersOf?.(c.token);
-  return { ...summary, ...(score ? { ekoScore: score } : {}), ...(smartBuyers ? { smartBuyers } : {}) };
+  const hq = ctx.holderQualityOf?.(c.token);
+  return {
+    ...summary,
+    ...(score ? { ekoScore: score } : {}),
+    ...(smartBuyers ? { smartBuyers } : {}),
+    ...(hq ? { realHolders: hq.realHolders, neverBoughtPct: hq.neverBoughtPct } : {}),
+  };
 }
 
 function baseSummary(c: CoinState, a: Assessment | undefined, ctx: ViewContext): CoinSummary {
