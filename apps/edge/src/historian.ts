@@ -159,6 +159,7 @@ export class Historian {
     const stored = this.store.launch(coin.token);
     const honeypot = !!stored?.matches.some(m => m.id === 'honeypot' && m.level === 'danger');
     this.store.tx(() => {
+      if (coin.trades.length > 0) this.store.setSwaps(coin.token, coin.trades.length);
       for (const at of FEATURE_POINTS) if (age >= at && coin.trades.length >= 2) this.store.recordFeatures(coin.token, at, featuresAt(coin, at, excluded, tips));
       for (const h of ['1h', '24h'] as const) {
         if (age < HORIZON_SEC[h]) continue;

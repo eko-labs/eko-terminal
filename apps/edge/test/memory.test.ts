@@ -224,4 +224,32 @@ describe('honeypot refusals', () => {
     await app.close();
     store.close();
   });
+
+  it('backfills launches.swaps in migration v7 from outcomes/features and updates swaps on recordOutcome', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'eko-history-v7-')), 'history.db');
+    const initial = new HistoryStore(path);
+    initial.recordLaunch({ token: A(10), launchpad: 'pons', deployer: A(2), poolId: null, createdBlock: 1, createdTs: T0, tx: null, name: 'a', symbol: 'A', supply: '1' });
+    initial.recordLaunch({ token: A(11), launchpad: 'pons', deployer: A(2), poolId: null, createdBlock: 2, createdTs: T0, tx: null, name: 'b', symbol: 'B', supply: '1' });
+    initial.recordLaunch({ token: A(12), launchpad: 'pons', deployer: A(2), poolId: null, createdBlock: 3, createdTs: T0, tx: null, name: 'c', symbol: 'C', supply: '1' });
+    initial.recordOutcome(A(10), '24h', 'survived', T0 + 86_400, { trades: 14 });
+    initial.recordFeatures(A(11), 300, { trades: 5 });
+    initial.close();
+
+    // Simulate a pre-v7 database where swaps was never populated on launches.
+    const raw = new DatabaseSync(path);
+    raw.exec('UPDATE launches SET swaps = NULL; PRAGMA user_version = 6;');
+    raw.close();
+
+    const migrated = new HistoryStore(path);
+    expect(migrated.launch(A(10))?.swaps).toBe(14);
+    expect(migrated.launch(A(11))?.swaps).toBe(5);
+    expect(migrated.launch(A(12))?.swaps).toBeNull();
+
+    // Subsequent recordOutcome updates swaps monotonically.
+    migrated.recordOutcome(A(11), '24h', 'survived', T0 + 86_400, { trades: 22 });
+    expect(migrated.launch(A(11))?.swaps).toBe(22);
+    migrated.recordOutcome(A(11), '1h', 'survived', T0 + 3600, { trades: 7 });
+    expect(migrated.launch(A(11))?.swaps).toBe(22);
+    migrated.close();
+  });
 });

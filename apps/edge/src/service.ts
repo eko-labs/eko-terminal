@@ -250,6 +250,7 @@ export class Edge {
     try {
       m.store.recordLaunch({ token: coin.token, launchpad: coin.launchpad, deployer: coin.creator, poolId: coin.poolId, createdBlock: coin.block, createdTs: coin.ts, tx: coin.tx,
         name: a.name || coin.name, symbol: a.symbol || coin.symbol, supply: coin.supply.toString() });
+      if (coin.trades.length > 0) m.store.setSwaps(coin.token, coin.trades.length);
       m.store.recordVerdict(coin.token, a.verdict.level, a.matches.map(x => ({ id: x.id, level: x.level })), Math.floor(Date.parse(a.at) / 1000), 'live', refusalOf(a));
       const early = coin.trades.length >= 3 ? a.stats.earlyBuyers.filter(b => !b.deployer).slice(0, 40).map(b => b.wallet) : [];
       m.funders?.want([coin.creator, ...early]);

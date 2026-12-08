@@ -132,6 +132,23 @@ export class HistoryStore {
         this.db.exec('PRAGMA user_version=6;');
       });
     }
+    if (version < 7) {
+      // Backfill launches.swaps from real trade counts already persisted in outcomes.detail and features.data
+      // (setSwaps was previously unwired, leaving tradedLaunches at 0 and cohort scoreboard empty).
+      this.tx(() => {
+        this.db.exec(`
+          UPDATE launches
+          SET swaps = max(
+            coalesce(swaps, 0),
+            coalesce((SELECT max(CAST(json_extract(detail, '$.trades') AS INTEGER)) FROM outcomes WHERE outcomes.token = launches.token), 0),
+            coalesce((SELECT max(CAST(json_extract(data, '$.trades') AS INTEGER)) FROM features WHERE features.token = launches.token), 0)
+          )
+          WHERE EXISTS (SELECT 1 FROM outcomes WHERE outcomes.token = launches.token)
+             OR EXISTS (SELECT 1 FROM features WHERE features.token = launches.token);
+          PRAGMA user_version=7;
+        `);
+      });
+    }
   }
 
   close() { this.db.close(); }
@@ -166,6 +183,9 @@ export class HistoryStore {
 
   recordOutcome(token: string, horizon: Horizon, outcome: Outcome, atSec: number, detail: Record<string, unknown>) {
     this.st.outcome!.run(lc(token), horizon, outcome, atSec, JSON.stringify(detail));
+    if (typeof detail.trades === 'number' && Number.isFinite(detail.trades) && detail.trades > 0) {
+      this.setSwaps(token, Math.floor(detail.trades));
+    }
   }
   outcomes(token: string): { horizon: Horizon; outcome: Outcome; detail: Record<string, unknown> }[] {
     return (this.st.outcomesOf!.all(lc(token)) as { horizon: Horizon; outcome: Outcome; detail: string }[]).map(r => ({ horizon: r.horizon, outcome: r.outcome, detail: JSON.parse(r.detail ?? '{}') }));
