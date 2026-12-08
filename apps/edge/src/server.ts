@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
 import { isAddress, type Address } from 'viem';
+import { buildSellCheckReplay } from '@eko/chain';
 import type { ErrorCode, Flow, PairRow, RadarRow, ScanResult } from '@eko/shared';
 import { barsFromTrades, MAX_BARS, TIMEFRAMES, type Bar, type Timeframe } from './market.js';
 import { activityKey, usdBucket } from './memo.js';
@@ -325,6 +326,39 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
     return (await edge.fresh(coin))?.verdict ?? pendingVerdict(coin, Number(edge.tracker.head));
   });
+  const replayLimit = limiter(60, 60_000);
+  app.get<{ Params: { address: string } }>('/v1/coins/:address/sell-check/replay', async (req, reply) => {
+    if (!replayLimit(req.ip)) return fail(reply, 429, 'rate_limited', 'Too many requests; slow down.');
+    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const assessment = edge.assessment(coin.token) ?? await edge.fresh(coin);
+    if (!assessment) return fail(reply, 404, 'not_found', 'Coin has not been assessed yet.');
+    const route = edge.chain.sellRoute?.(coin, assessment) ?? null;
+    if (!route) return fail(reply, 404, 'not_found', 'No standalone eth_call sell-check route is available for this coin.');
+    const sizeWei = assessment.probe?.sizeWei ? BigInt(assessment.probe.sizeWei) : 500_000_000_000_000_000n;
+    const replay = buildSellCheckReplay(route, sizeWei);
+    if (!replay) return fail(reply, 404, 'not_found', 'Could not build an eth_call replay payload for this route.');
+    return {
+      coin: coin.token,
+      chain: {
+        key: edge.chain.profile.key,
+        id: edge.chain.profile.id,
+        name: edge.chain.profile.name,
+        rpcUrl: edge.chain.profile.publicRpc,
+      },
+      reported: {
+        verdict: assessment.verdict.level,
+        block: assessment.probe ? Number(assessment.probe.block) : assessment.block,
+        status: assessment.probe?.status ?? 'unavailable',
+        reason: assessment.probe?.reason ?? null,
+        exitCostPct: assessment.probe?.exitCostPct ?? null,
+        spentWei: assessment.probe?.spentWei ?? null,
+        returnedWei: assessment.probe?.returnedWei ?? null,
+        sizeWei: sizeWei.toString(),
+      },
+      replay,
+      note: 'POST replay.jsonRpc directly to chain.rpcUrl to independently execute the buy-then-sell simulation on-chain without trusting EKO.',
+    };
+  });
   // The v2 Guard assessment is not computed by the edge yet: the client falls back to the v1 card and verdict.
   app.get<{ Params: { address: string } }>('/v2/coins/:address', async () => ({ version: 2, card: null }));
   app.get<{ Params: { address: string } }>('/v2/coins/:address/verdict', async () => ({ version: 2, verdict: null }));
@@ -498,6 +532,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
           scoreMathSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
           outcomesSource: 'https://github.com/eko-labs/eko-terminal/blob/main/apps/edge/src/outcomes.ts',
           replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
+          liveReplayEndpoint: '/v1/coins/:address/sell-check/replay',
           ciVerification: 'https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml',
           replayCommand: 'node scripts/verify-catches.mjs',
         },

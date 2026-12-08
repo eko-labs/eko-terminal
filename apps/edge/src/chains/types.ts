@@ -1,5 +1,5 @@
 import type { Address, Chain, Hex } from 'viem';
-import type { V4PoolKey } from '@eko/chain';
+import type { SellRoute, V4PoolKey } from '@eko/chain';
 import type { PlaybookConfig } from '@eko/playbooks';
 import type { ChainKey, SupportedChainId } from '@eko/shared';
 import type { Assessment, Probed } from '../assess.js';
@@ -177,6 +177,8 @@ export interface ChainAdapter {
   publicRouters?: readonly Address[];
   /** The paid part of a check (name, terms, the buy-then-sell probe, early-buy tips). */
   probe(coin: CoinState, block: bigint, deps: { rpc: Rpc; hypeUsd: () => number | null; now?: () => number }, priorTips?: Record<string, number>): Promise<Probed>;
+  /** Reconstruct the sell-check route from cached coin/assessment state without RPC, for zero-trust public eth_call replay. */
+  sellRoute?(coin: CoinState, assessment: Assessment): SellRoute | null;
   facts(coin: CoinState, p: Probed, nowSec: number): JudgeFacts;
   trade: TradeVenue;
   historian: HistorianSource;

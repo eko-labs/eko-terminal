@@ -16,6 +16,40 @@ import { v4PoolId, v4ProbeAbi, type V4PoolKey } from './v4.js';
  * Anvil fork. It is the contract-probe step only: no EOA deep simulation, no tax sinks, no trace.
  */
 export const SELL_CHECK_METHOD = 'sell-check-1' as const;
+/** Deterministic neutral ephemeral probe & caller addresses for public zero-trust eth_call replays. */
+export const REPLAY_PROBE_ADDRESS = '0xE400000000000000000000000000000000000001' as Address;
+export const REPLAY_CALLER_ADDRESS = '0xE400000000000000000000000000000000000002' as Address;
+export interface SellCheckReplayPayload {
+  method: typeof SELL_CHECK_METHOD;
+  venue: SellRoute['venue'];
+  routeId: string;
+  sizeWei: string;
+  blockTag: 'latest' | Hex;
+  jsonRpc: {
+    jsonrpc: '2.0';
+    id: 1;
+    method: 'eth_call';
+    params: [{ from: Address; to: Address; data: Hex; gas: Hex }, 'latest' | Hex, Record<string, unknown>];
+  };
+  decode: {
+    abi: 'tuple(uint256 tokens, uint256 quotedSell, uint256 returnedWei, uint256 spentWei, bool buyOk, bool sellOk, bytes revertData)';
+    words: readonly ['tokens', 'quotedSell', 'returnedWei', 'spentWei', 'buyOk', 'sellOk'];
+    exitCostFormula: 'sellOk ? (returnedWei >= spentWei ? 0 : 100 * (spentWei - returnedWei) / spentWei) : 100';
+    sellFailedRule: '!sellOk || returnedWei * 20 < spentWei';
+  };
+}
+export interface DecodedSellProbe {
+  tokens: bigint;
+  quotedSell: bigint;
+  returnedWei: bigint;
+  spentWei: bigint;
+  buyOk: boolean;
+  sellOk: boolean;
+  revert: Hex | null;
+  status: SellProbeStatus;
+  reason: SellProbe['reason'];
+  exitCostPct: number | null;
+}
 /**
  * Where an ERC-20 keeps an account's balance, found by balanceSlot(): a Solidity mapping at `slot`
  * (keccak(holder . slot)), a Vyper one (keccak(slot . holder)), or OpenZeppelin's ERC-7201 ERC20 storage.
@@ -145,6 +179,60 @@ export function sellProbeCall(route: SellRoute, probe: Address, sizeWei: bigint,
     weth: route.weth, fee: route.fee, deadline: deadlineSec, verification: { blockHash: '0x', evidenceIds: [] }, entryLimitSelectors: [], cooldown: null };
   const legs = v3Legs(reference, probe, sizeWei);
   return { code: EKO_PROBE_RUNTIME, data: encodeFunctionData({ abi: probeAbi, functionName: 'roundTrip', args: [route.coin, route.router, legs.buy, legs.quoteSell, legs.sell] }) };
+}
+/**
+ * Build a self-contained, zero-trust JSON-RPC `eth_call` payload (with ephemeral probe state overrides) that anyone can
+ * POST directly to the chain's public RPC to independently reproduce a coin's buy-then-sell simulation.
+ */
+export function buildSellCheckReplay(
+  route: SellRoute,
+  sizeWei: bigint,
+  options: { blockTag?: 'latest' | Hex; nowSec?: number; probe?: Address; caller?: Address } = {},
+): SellCheckReplayPayload | null {
+  if (sizeWei <= 0n || sizeWei >= 2n ** 128n) return null;
+  const probe = options.probe ?? REPLAY_PROBE_ADDRESS;
+  const caller = options.caller ?? REPLAY_CALLER_ADDRESS;
+  const blockTag = options.blockTag ?? 'latest';
+  const deadlineSec = BigInt(Math.floor(options.nowSec ?? Date.now() / 1000)) + 3600n;
+  const pair = route.venue === 'pons_curve' ? route.pair : route.venue === 'uniswap_v4' ? route.quote : undefined;
+  if (pair && !pair.balance) return null;
+  const { code, data } = sellProbeCall(route, probe, sizeWei, deadlineSec);
+  const overrides: Record<string, unknown> = { [probe]: { code, balance: toHex(sizeWei + 10n ** 18n) } };
+  if (pair?.balance) overrides[pair.token] = { stateDiff: { [balanceKey(pair.balance, probe)]: pad(toHex(sizeWei * 2n)) } };
+  return {
+    method: SELL_CHECK_METHOD,
+    venue: route.venue,
+    routeId: sellRouteId(route),
+    sizeWei: sizeWei.toString(),
+    blockTag,
+    jsonRpc: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'eth_call',
+      params: [{ from: caller, to: probe, data, gas: toHex(30_000_000n) }, blockTag, overrides],
+    },
+    decode: {
+      abi: 'tuple(uint256 tokens, uint256 quotedSell, uint256 returnedWei, uint256 spentWei, bool buyOk, bool sellOk, bytes revertData)',
+      words: ['tokens', 'quotedSell', 'returnedWei', 'spentWei', 'buyOk', 'sellOk'],
+      exitCostFormula: 'sellOk ? (returnedWei >= spentWei ? 0 : 100 * (spentWei - returnedWei) / spentWei) : 100',
+      sellFailedRule: '!sellOk || returnedWei * 20 < spentWei',
+    },
+  };
+}
+/** Decode the raw ABI-encoded hex returned by the chain RPC for a `buildSellCheckReplay` eth_call. */
+export function decodeSellProbeOutput(output: unknown, sizeWei: bigint): DecodedSellProbe | null {
+  if (typeof output !== 'string' || !/^0x(?:[0-9a-f]{2})*$/i.test(output)) return null;
+  let decoded: readonly [bigint, bigint, bigint, bigint, boolean, boolean, Hex];
+  try { decoded = decodeAbiParameters(outputs, output as Hex); } catch { return null; }
+  const [tokens, quotedSell, returnedWei, spentWei, buyOk, sellOk, rawRevert] = decoded;
+  const revert = rawRevert === '0x' ? null : rawRevert.slice(0, 2 + 512) as Hex;
+  if (!buyOk) return { tokens, quotedSell, returnedWei, spentWei, buyOk, sellOk, revert, status: 'buy_failed', reason: null, exitCostPct: null };
+  if (spentWei <= 0n || spentWei > sizeWei) return { tokens, quotedSell, returnedWei, spentWei, buyOk, sellOk, revert, status: 'unavailable', reason: 'invalid_debit', exitCostPct: null };
+  if (tokens === 0n) return { tokens, quotedSell, returnedWei, spentWei, buyOk, sellOk, revert, status: 'unavailable', reason: 'zero_tokens', exitCostPct: null };
+  if (sellOk && returnedWei * 20n >= spentWei) {
+    return { tokens, quotedSell, returnedWei, spentWei, buyOk, sellOk, revert: null, status: 'sellable', reason: null, exitCostPct: returnedWei >= spentWei ? 0 : percent(spentWei - returnedWei, spentWei) };
+  }
+  return { tokens, quotedSell, returnedWei, spentWei, buyOk, sellOk, revert, status: 'sell_failed', reason: sellOk ? 'returns_under_5pct' : 'sell_reverted', exitCostPct: sellOk ? percent(spentWei - returnedWei, spentWei) : 100 };
 }
 /**
  * Run one sell check at a pinned block. Provider failures and malformed outputs are `unavailable`, never a failed sell.

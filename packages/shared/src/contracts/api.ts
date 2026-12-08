@@ -101,6 +101,7 @@ export const PublicConfigSchema = z.object({
     honeypotsRefusedEndpoint: z.string().optional(),
     replayScript: z.string().optional(),
     ciVerification: z.string().optional(),
+    liveReplayEndpoint: z.string().optional(),
   }).optional(),
 });
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;

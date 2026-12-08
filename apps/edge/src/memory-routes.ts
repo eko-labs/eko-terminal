@@ -124,7 +124,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         .filter(l => liveHoneypotConsistent(String(l.token)));
       rows = found.slice(0, page).map(l => {
         const b = base(l);
-        return { ...b, kind, level: 'danger', detail: { event: kind === 'honeypots_refused' ? 'sell_check_failed' : 'honeypot_found_after_first_check', firstLevel: String(l.first_level), explorerToken: `${explorerBase}/token/${b.coin}`, ...refusalDetail(l.refusal, explorerBase) } };
+        return { ...b, kind, level: 'danger', detail: { event: kind === 'honeypots_refused' ? 'sell_check_failed' : 'honeypot_found_after_first_check', firstLevel: String(l.first_level), explorerToken: `${explorerBase}/token/${b.coin}`, replayEndpoint: `/v1/coins/${b.coin}/sell-check/replay`, ...refusalDetail(l.refusal, explorerBase) } };
       });
       cursor = found.length > page ? String(found[page - 1]!.first_at) : null;
     } else if (kind === 'calls') {
@@ -197,6 +197,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         firstLevel: String(l.first_level),
         explorerToken: `${explorerBase}/token/${coin}`,
         scanPath: `/scan?address=${coin}`,
+        replayEndpoint: `/v1/coins/${coin}/sell-check/replay`,
         ...refusalDetail(l.refusal, explorerBase),
       };
     });
@@ -261,6 +262,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
         scoreMathSource: 'https://github.com/eko-labs/eko-terminal/blob/main/packages/shared/src/score.ts',
         outcomesSource: 'https://github.com/eko-labs/eko-terminal/blob/main/apps/edge/src/outcomes.ts',
         replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
+        liveReplayEndpoint: '/v1/coins/:address/sell-check/replay',
         ciVerification: 'https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml',
         replayCommand: 'node scripts/verify-catches.mjs',
       },

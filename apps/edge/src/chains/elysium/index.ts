@@ -1,4 +1,5 @@
-import { ElysiumRegistry } from '@eko/chain';
+import { zeroAddress } from 'viem';
+import { ElysiumRegistry, type SellRoute } from '@eko/chain';
 import { HypeUsd } from '../../hype.js';
 import { ELYSIUM_PROFILE } from '../profiles.js';
 import type { ChainAdapter } from '../types.js';
@@ -14,6 +15,11 @@ export function elysiumChain(registry: ElysiumRegistry): ChainAdapter {
     ...elysiumLogs(registry),
     excluded: (coin) => excludedFor(registry, coin),
     probe: (coin, block, deps, priorTips) => probeCoin(coin, block, { ...deps, registry }, priorTips),
+    sellRoute(coin, assessment): SellRoute | null {
+      const key = assessment.key;
+      if (!key || key.currency0 !== zeroAddress) return null;
+      return { venue: 'uniswap_v4', coin: coin.token, poolId: coin.poolId, manager: coin.manager, quoter: registry.address('uniswapV4.v4Quoter'), key, hookData: '0x' };
+    },
     facts: (coin, p, nowSec) => elysiumFacts(registry, coin, p, nowSec),
     trade: elysiumTrade(registry),
     historian: elysiumHistorian(registry),

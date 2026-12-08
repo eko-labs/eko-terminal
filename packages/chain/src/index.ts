@@ -63,5 +63,5 @@ export { withRpcOrigin, rpcOriginClient, type RpcWork } from './rpc/origin.js';
 export * from './rpc/outage.js';
 export * from './rpc/role-health.js';
 // Elysium edge: the live sell check and v4 pool ids (named, to avoid clashing with execution/v4).
-export { runSellProbe, sellRouteId, SELL_CHECK_METHOD, type SellProbe, type SellRoute, type SellRpc } from './simulation/sell-check.js';
+export { buildSellCheckReplay, decodeSellProbeOutput, REPLAY_CALLER_ADDRESS, REPLAY_PROBE_ADDRESS, runSellProbe, sellRouteId, SELL_CHECK_METHOD, type DecodedSellProbe, type SellCheckReplayPayload, type SellProbe, type SellRoute, type SellRpc } from './simulation/sell-check.js';
 export { v4PoolId, type V4PoolKey } from './simulation/v4.js';

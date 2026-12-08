@@ -298,6 +298,7 @@ export function publicConfig(trading?: { routers: readonly Address[]; spenders: 
       proofEndpoint: '/v1/proof',
       honeypotsRefusedEndpoint: '/v1/scoreboard?kind=honeypots_refused',
       replayScript: 'https://github.com/eko-labs/eko-terminal/blob/main/scripts/verify-catches.mjs',
+      liveReplayEndpoint: '/v1/coins/:address/sell-check/replay',
       ciVerification: 'https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml',
     },
     ...(features.mcp ? { mcp: features.mcp } : {}),

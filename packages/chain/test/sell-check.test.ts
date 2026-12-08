@@ -6,7 +6,7 @@ import { EKO_PAIR_PROBE_RUNTIME } from '../src/simulation/pair-probe-runtime.js'
 import { EKO_PROBE_RUNTIME } from '../src/simulation/probe-runtime.js';
 import { EKO_V4_PROBE_RUNTIME } from '../src/simulation/v4-probe-runtime.js';
 import { EKO_V4_TOKEN_PROBE_RUNTIME } from '../src/simulation/v4-token-probe-runtime.js';
-import { BALANCE_SLOTS, balanceKey, balanceSlot, ponsCurveSellCheckAbi, runSellProbe, sellRouteId, type SellRoute } from '../src/simulation/sell-check.js';
+import { BALANCE_SLOTS, balanceKey, balanceSlot, buildSellCheckReplay, decodeSellProbeOutput, ponsCurveSellCheckAbi, REPLAY_CALLER_ADDRESS, REPLAY_PROBE_ADDRESS, runSellProbe, sellRouteId, type SellRoute } from '../src/simulation/sell-check.js';
 import { v4PoolId, v4ProbeAbi } from '../src/simulation/v4.js';
 
 // Synthetic transport only: every output below is an ABI-encoded fixture, never a live chain reading.
@@ -155,5 +155,33 @@ describe('live sell check (eth_call with the probe injected by state override)',
     await expect(balanceSlot({ request: async () => { throw new RpcGuardError('rpc_budget_exhausted'); } }, token, block)).rejects.toThrow('rpc_budget_exhausted');
     expect(await balanceSlot({ request: async () => { throw new Error('header not found'); } }, token, block)).toEqual({ balance: null, requests: 1, failed: true });
     expect(await balanceSlot({ request: async () => '0x' }, token, block)).toEqual({ balance: null, requests: 1, failed: true });
+  });
+
+  it('builds a deterministic zero-trust eth_call replay payload and decodes sellable and honeypot outputs', () => {
+    const replay = buildSellCheckReplay(v4, 1_000_000_000_000_000_000n, { nowSec: 1_700_000_000 });
+    expect(replay).not.toBeNull();
+    expect(replay!.method).toBe('sell-check-1');
+    expect(replay!.venue).toBe('uniswap_v4');
+    expect(replay!.blockTag).toBe('latest');
+    const [tx, blockTag, overrides] = replay!.jsonRpc.params;
+    expect(tx.from).toBe(REPLAY_CALLER_ADDRESS);
+    expect(tx.to).toBe(REPLAY_PROBE_ADDRESS);
+    expect(blockTag).toBe('latest');
+    expect(overrides[REPLAY_PROBE_ADDRESS]).toMatchObject({ code: EKO_V4_PROBE_RUNTIME });
+
+    // Decode sellable output (2% loss)
+    const sellable = decodeSellProbeOutput(output(500n, 980n, 1000n, true, true), 1000n);
+    expect(sellable).toMatchObject({ status: 'sellable', reason: null, exitCostPct: 2, buyOk: true, sellOk: true });
+
+    // Decode returns_under_5pct honeypot output (95.7% loss)
+    const heavyTax = decodeSellProbeOutput(output(500n, 43n, 1000n, true, true), 1000n);
+    expect(heavyTax).toMatchObject({ status: 'sell_failed', reason: 'returns_under_5pct', exitCostPct: 95.7, buyOk: true, sellOk: true });
+
+    // Decode sell_reverted honeypot output (100% loss)
+    const reverted = decodeSellProbeOutput(output(500n, 0n, 1000n, true, false, '0x08c379a0'), 1000n);
+    expect(reverted).toMatchObject({ status: 'sell_failed', reason: 'sell_reverted', exitCostPct: 100, revert: '0x08c379a0' });
+
+    // Invalid size returns null
+    expect(buildSellCheckReplay(v4, 0n)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { getAddress, toFunctionSelector, zeroAddress, type Address, type Hex } from 'viem';
-import { balanceSlot, loadRegistry, v4PoolId, type AddressRegistry, type BalanceSlot } from '@eko/chain';
+import { balanceSlot, loadRegistry, v4PoolId, type AddressRegistry, type BalanceSlot, type SellRoute } from '@eko/chain';
 import type { CoinState, RawLog, Rpc } from '../../tracker.js';
 import { SWAP_TOPIC, TRANSFER_TOPIC } from '../logs.js';
 import { ROBINHOOD_PROFILE } from '../profiles.js';
@@ -519,6 +519,23 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
       if (coin.curve && !coin.graduated) return { ...p, earlyUntil: coin.ts + PONS_SNIPE_SEC + PONS_SNIPE_BUFFER_SEC };
       if (coin.launchpad === 'longxyz') return { ...p, earlyUntil: coin.ts + LONGXYZ_SNIPE_SEC };
       return p;
+    },
+    sellRoute(coin, assessment): SellRoute | null {
+      if (coin.curve && !coin.graduated && coin.quote === zeroAddress) {
+        return { venue: 'pons_curve', coin: coin.token, curve: coin.curve.address };
+      }
+      const key = assessment.key;
+      if (!key) return null;
+      if (key.currency0 === zeroAddress) {
+        return { venue: 'uniswap_v4', coin: coin.token, poolId: coin.poolId, manager: coin.manager, quoter: addrs.v4Quoter, key, hookData: '0x' };
+      }
+      if (coin.quoteConverted) {
+        const slot = balanceSlots.get(coin.quote.toLowerCase());
+        if (slot) {
+          return { venue: 'uniswap_v4', coin: coin.token, poolId: coin.poolId, manager: coin.manager, quoter: addrs.v4Quoter, key, hookData: '0x', quote: { token: coin.quote, balance: slot } };
+        }
+      }
+      return null;
     },
     facts(coin, p, nowSec): JudgeFacts {
       const { pons, lock } = p as RobinhoodProbed, key = p.key;

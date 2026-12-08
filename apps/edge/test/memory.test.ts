@@ -179,7 +179,8 @@ describe('memory routes', () => {
       if (kind === 'honeypots_refused') {
         expect(r.counters).toMatchObject({ refused: 1, missed: 0 });
         expect(r.rows[0]!.detail).toMatchObject({ sellCheckBlock: 123456, sellCheckRoute: `pons_curve:${A(9).toLowerCase()}`, sellCheckMethod: 'sell-check-1',
-          sellCheckSizeWei: '300000000000000000', sellCheckResult: 'sell_reverted', sellCheckLossPct: 100, sellCheckRevert: '0x08c379a0' });
+          sellCheckSizeWei: '300000000000000000', sellCheckResult: 'sell_reverted', sellCheckLossPct: 100, sellCheckRevert: '0x08c379a0',
+          replayEndpoint: `/v1/coins/${A(1)}/sell-check/replay` });
         expect(String(r.rows[0]!.detail.explorerToken)).toContain(`/token/${A(1)}`);
         expect(String(r.rows[0]!.detail.explorerBlock)).toContain('/block/123456');
       }
@@ -187,7 +188,10 @@ describe('memory routes', () => {
     const proof = (await app.inject({ url: '/v1/proof' })).json();
     expect(proof.totals).toMatchObject({ launchesTracked: 4, tradedLaunches: 4, honeypotsRefused: 1, honeypotsMissed: 0, gradedCalls: 2, clearHits: 0, clearMisses: 1, dangerHits: 1, dangerMisses: 0 });
     expect(proof.recentRefusals).toHaveLength(1);
-    expect(proof.recentRefusals[0]).toMatchObject({ coin: A(1), sellCheckBlock: 123456, sellCheckResult: 'sell_reverted', sellCheckLossPct: 100, scanPath: `/scan?address=${A(1)}` });
+    expect(proof.recentRefusals[0]).toMatchObject({ coin: A(1), sellCheckBlock: 123456, sellCheckResult: 'sell_reverted', sellCheckLossPct: 100, scanPath: `/scan?address=${A(1)}`, replayEndpoint: `/v1/coins/${A(1)}/sell-check/replay` });
+    expect(proof.methodology.liveReplayEndpoint).toBe('/v1/coins/:address/sell-check/replay');
+    // Unknown coin on replay endpoint returns 404.
+    expect((await app.inject({ url: `/v1/coins/${A(1)}/sell-check/replay` })).statusCode).toBe(404);
     expect(String(proof.recentRefusals[0].explorerToken)).toContain(`/token/${A(1)}`);
     expect(String(proof.recentRefusals[0].explorerBlock)).toContain('/block/123456');
     expect((await app.inject({ url: '/v1/memory/calibration' })).json()).toMatchObject({ horizon: '24h', samples: 0 });
