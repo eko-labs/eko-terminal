@@ -30,14 +30,16 @@ describe('Hot from trading activity, for any coin', () => {
     const c = createRadarRows()[0];
     return { ...c, verdict, verdictPending: false, change1hPct, unavailable: ['flow' as const], flow: { ...c.flow, agentPct: 0 }, volume1hUsd, trades1h, volumeBaselineUsd };
   };
-  it('needs last-hour volume at least three times the usual hour, with real trades and a price that is not falling', () => {
-    expect(heatOf(live(3_000, 10, 1_000))).toBe('hot');
-    expect(heatOf(live(2_999, 40, 1_000))).toBe('normal');
-    expect(heatOf(live(30_000, 9, 1_000))).toBe('normal');
-    expect(heatOf(live(999, 40, 100))).toBe('normal');
-    expect(heatOf(live(30_000, 40, 1_000, -0.1))).not.toBe('hot');
+  it('needs last-hour volume at least HOT.ratio times the usual hour, with real trades and a price that is not falling', () => {
+    const base = 1_000;
+    const hitVol = Math.ceil(HOT.ratio * base);
+    expect(heatOf(live(hitVol, HOT.trades, base))).toBe('hot');
+    expect(heatOf(live(hitVol - 1, 40, base))).toBe('normal');
+    expect(heatOf(live(30_000, HOT.trades - 1, base))).toBe('normal');
+    expect(heatOf(live(HOT.volumeUsd - 1, 40, 100))).toBe('normal');
+    expect(heatOf(live(30_000, 40, base, -0.1))).not.toBe('hot');
     // A dormant coin waking up has a usual hour of zero, so any qualifying hour is unusual.
-    expect(heatOf(live(1_000, 10, 0))).toBe('hot');
+    expect(heatOf(live(HOT.volumeUsd, HOT.trades, 0))).toBe('hot');
   });
   it('asks a coin with no earlier trading for a busy first hour instead', () => {
     expect(heatOf(live(HOT.newVolumeUsd, HOT.newTrades, undefined))).toBe('hot');
