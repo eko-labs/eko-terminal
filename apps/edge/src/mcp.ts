@@ -152,8 +152,8 @@ export function mcpTools(d: McpDeps): Tool[] {
   const scoreWords = 'the EKO score (0-100; its band always matches the verdict: danger 0-39, careful 40-69, ok 70-100; cappedBy names the finding that holds it down)';
   const assessed = async (raw: unknown): Promise<{ address: Address; coin: CoinState; a: Assessment | undefined }> => {
     if (typeof raw !== 'string' || !isAddress(raw, { strict: false })) throw new ToolError('coin must be a token address (0x and 40 hex characters).');
-    const coin = edge.tracker.coin(raw);
-    if (!coin) throw new ToolError(`EKO follows coins launched on ${covers} ${on} from the last 25 hours (and graduates still trading); this coin is not one of them.`);
+    const coin = edge.tracker.coin(raw) ?? await edge.resolveCoin?.(raw);
+    if (!coin) throw new ToolError(`EKO follows coins launched on ${covers} ${on} (plus on-demand Uniswap v4 pool lookup); no active pool or launch was found for this address.`);
     return { address: getAddress(raw), coin, a: await edge.fresh(coin) };
   };
   const extras = (coin: CoinState) => { const x = d.extras?.(coin); return x && Object.keys(x).length ? { extras: x } : {}; };
@@ -298,6 +298,7 @@ export function mcpTools(d: McpDeps): Tool[] {
         if (d.agents.agentRowsToday(agent.accountId) >= AGENT_ROWS_PER_ACCOUNT_DAY) throw new ToolError(`Your owner's agents reached ${AGENT_ROWS_PER_ACCOUNT_DAY} journal rows in the last day; try again later.`);
         if (typeof args.clientOrderRef !== 'string' || !/^[A-Za-z0-9_.:-]{8,64}$/.test(args.clientOrderRef)) throw new ToolError('clientOrderRef must be 8-64 letters, digits or _.:-');
         if (typeof args.coin !== 'string' || !isAddress(args.coin, { strict: false }) || (args.side !== 'buy' && args.side !== 'sell') || !(Number(args.notionalUsd) > 0)) throw new ToolError('coin, side and notionalUsd are required.');
+        await edge.resolveCoin?.(args.coin);
         return preflight({ agents: d.agents, coin: (x) => edge.tracker.coin(x), assess: (c) => edge.fresh(c), chain }, agent, args.clientOrderRef, { coin: getAddress(args.coin), side: args.side, notionalUsd: Number(args.notionalUsd) });
       } },
     { name: 'trade_prepare', needsKey: true, readOnly: false,

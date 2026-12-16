@@ -59,14 +59,14 @@ describe('MCP tools cover every launchpad EKO follows', () => {
     const tools = (await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).result.tools as { name: string; description: string; inputSchema: { properties: Record<string, { enum?: string[] }> } }[];
     for (const t of tools) expect(t.description, t.name).not.toMatch(/Pons (token|launches|coins)\b/);
     const verdict = tools.find(t => t.name === 'coin_verdict')!.description;
-    for (const pad of ['Pons', 'Pangea', 'long.xyz', 'unbranded launchers']) expect(verdict).toContain(pad);
+    for (const pad of ['Pons', 'Pangea', 'long.xyz', 'unbranded launchers', 'Uniswap v4']) expect(verdict).toContain(pad);
     expect(verdict).toMatch(/EKO score/);
-    expect(tools.find(t => t.name === 'coins')!.inputSchema.properties.launchpad!.enum).toEqual(['pons', 'pangea', 'longxyz', 'unbranded']);
+    expect(tools.find(t => t.name === 'coins')!.inputSchema.properties.launchpad!.enum).toEqual(['pons', 'pangea', 'longxyz', 'unbranded', 'other']);
     const init = (await mcp({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-06-18' } })).result;
-    expect(init.instructions).toContain('Pons, Pangea, long.xyz and unbranded launchers');
+    expect(init.instructions).toContain('Pons, Pangea, long.xyz, unbranded launchers and Uniswap v4');
     expect(init.instructions).toMatch(/watch/);
     expect(mcpInstructions({ edge: { chain: { profile: { name: 'Elsewhere', launchpads: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }] } } } as unknown as Edge })).toContain('on Elsewhere on Alpha and Beta');
-    expect(() => parseCoinQuery({ launchpad: 'montra' }, ['pons', 'pangea', 'longxyz', 'unbranded'])).toThrow(/launchpad must be one of pons, pangea, longxyz, unbranded/);
+    expect(() => parseCoinQuery({ launchpad: 'montra' }, ['pons', 'pangea', 'longxyz', 'unbranded', 'other'])).toThrow(/launchpad must be one of pons, pangea, longxyz, unbranded, other/);
     await app.close();
   });
 });

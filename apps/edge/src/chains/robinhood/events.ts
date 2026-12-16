@@ -131,11 +131,11 @@ export type RobinhoodEvent = LogPlace & (
   /** A v4 pool opened with a hook other than Pons': a launch record's pool (key, opening price), if tracked. Native-ETH
    *  pools, and with DecodeOptions.quotedPools long.xyz's token-quoted pools, whose coin may be either currency: `token`
    *  is currency1, the key has both. */
-  | { kind: 'pool_init'; token: Address; key: V4PoolKey; poolId: Hex; tick: number }
+  | { kind: 'pool_init'; token: Address; key: V4PoolKey; poolId: Hex; sqrtPriceX96: bigint; tick: number }
   /** Liquidity added (delta > 0) or taken out of a position on the PoolManager. */
   | { kind: 'liquidity'; poolId: Hex; salt: Hex; delta: bigint }
 );
-export type PoolLaunchpad = 'pangea' | 'longxyz' | 'unbranded';
+export type PoolLaunchpad = 'pangea' | 'longxyz' | 'unbranded' | 'other';
 
 export interface RawRobinhoodLog { address: string; topics: Hex[]; data: Hex; blockNumber: Hex | string; transactionHash: Hex; logIndex: Hex | string | number; blockTimestamp?: Hex | string }
 
@@ -186,12 +186,12 @@ export function decodeRobinhoodLog(log: RawRobinhoodLog, addrs: Pick<RobinhoodAd
       // A pool id is unique only within its PoolManager; the hook is in the data, so it is checked here.
       if (!same(log.address, addrs.poolManager)) return null;
       const { args } = decodeEventLog({ abi: v4InitializeAbi, topics: log.topics as [Hex, ...Hex[]], data: log.data, strict: true });
-      // A token-quoted pool only with quoted pools followed, and only long.xyz's (its Doppler hook): nothing else is read.
-      if (args.currency0 !== zeroAddress && !(opts.quotedPools && addrs.longHook && same(args.hooks, addrs.longHook))) return null;
+      // Token-quoted pools are decoded only with quotedPools on, and never for Pons' hook (Pons curves are native-ETH only).
+      if (args.currency0 !== zeroAddress && (!opts.quotedPools || same(args.hooks, addrs.hook))) return null;
       const key: V4PoolKey = { currency0: getAddress(args.currency0), currency1: getAddress(args.currency1), fee: args.fee, tickSpacing: args.tickSpacing, hooks: getAddress(args.hooks) };
       // The rebuilt key must hash to the logged id, as for every launchpad on Elysium (launchpads.ts).
       if (v4PoolId(key).toLowerCase() !== args.id.toLowerCase()) return null;
-      if (!same(args.hooks, addrs.hook)) return { kind: 'pool_init', ...place(log), token: key.currency1, key, poolId: args.id.toLowerCase() as Hex, tick: args.tick };
+      if (!same(args.hooks, addrs.hook)) return { kind: 'pool_init', ...place(log), token: key.currency1, key, poolId: args.id.toLowerCase() as Hex, sqrtPriceX96: args.sqrtPriceX96, tick: args.tick };
       return { kind: 'graduated', ...place(log), token: key.currency1, key, poolId: args.id, manager: getAddress(log.address), sqrtPriceX96: args.sqrtPriceX96, tick: args.tick };
     }
   } catch { return null; }
@@ -414,6 +414,56 @@ export function applyRobinhoodEvent(coin: RobinhoodCoinState | undefined, event:
   // Graduation: the Pons hook's pool for this coin. Sticky; the first one counts. Never for a Pangea coin (it has no curve).
   if (coin.launchpad !== 'pons' || !same(event.token, coin.token) || coin.graduated) return coin;
   return { ...coin, key: event.key, poolId: event.poolId, manager: event.manager, flipped: false, graduated: true, graduatedTs: ts, sqrtPriceX96: event.sqrtPriceX96 };
+}
+
+/**
+ * Build a CoinState directly from any non-Pons Uniswap v4 Initialize event (native-ETH or priced-quote) when no known
+ * launchpad announcement preceded it. Skips core quote/infrastructure assets (WETH, USDG, stock tokens) paired against
+ * ETH or against each other so only tradeable tokens are indexed.
+ */
+export function universalPoolCoin(
+  event: Extract<RobinhoodEvent, { kind: 'pool_init' }>,
+  addrs: Pick<RobinhoodAddresses, 'poolManager' | 'weth' | 'usdg'> & Partial<Pick<RobinhoodAddresses, 'pangeaHook' | 'longHook'>>,
+  ts: number,
+  quote?: (token: Address) => PricedQuote | null,
+): RobinhoodCoinState | null {
+  const { key } = event;
+  const isCoreQuote = (a: Address) => a === zeroAddress || same(a, addrs.weth) || same(a, addrs.usdg) || !!quote?.(a);
+  let token: Address, quoteToken: Address, flipped: boolean, priced: PricedQuote | null = null;
+  if (key.currency0 === zeroAddress) {
+    if (isCoreQuote(key.currency1)) return null;
+    token = key.currency1; quoteToken = zeroAddress; flipped = false;
+  } else {
+    const qa = quote?.(key.currency0) ?? null, qb = quote?.(key.currency1) ?? null;
+    if (qa && !qb) { token = key.currency1; quoteToken = key.currency0; flipped = false; priced = qa; }
+    else if (qb && !qa) { token = key.currency0; quoteToken = key.currency1; flipped = true; priced = qb; }
+    else return null;
+    if (same(token, addrs.weth) || same(token, addrs.usdg)) return null;
+  }
+  const launchpad: PoolLaunchpad = addrs.longHook && same(key.hooks, addrs.longHook) ? 'longxyz'
+    : addrs.pangeaHook && same(key.hooks, addrs.pangeaHook) ? 'pangea'
+    : 'other';
+  let openPrice: number | undefined;
+  if (quoteToken === zeroAddress) {
+    const raw = openPriceAt(event.tick, true);
+    if (Number.isFinite(raw) && raw > 0) openPrice = raw;
+  } else if (priced) {
+    const raw = openPriceAt(event.tick, !flipped);
+    if (Number.isFinite(raw) && raw > 0) openPrice = raw * 10 ** (18 - priced.decimals) * priced.ethPer;
+  }
+  return {
+    launchpad, key, poolId: event.poolId, flipped,
+    ...(priced ? { quoteConverted: { kind: priced.kind, symbol: priced.symbol, decimals: priced.decimals } } : {}),
+    supplyFromMints: true, supply: 0n,
+    launcher: getAddress(addrs.poolManager), manager: getAddress(addrs.poolManager),
+    token, creator: token, quote: quoteToken, configId: 0n,
+    firstBuyIn: 0n, firstBuyOut: 0n, feeRecipient: token, feeLocked: false,
+    block: event.block, ts: event.ts ?? ts, tx: event.tx, trades: [], netHype: 0,
+    sqrtPriceX96: quoteToken === zeroAddress && !flipped ? event.sqrtPriceX96 : null,
+    graduated: false,
+    ...(openPrice !== undefined ? { openPrice } : {}),
+    name: null, symbol: null, flows: [],
+  };
 }
 
 /** Logs in chain order, launches first (a launch transaction logs its curve before TokenLaunched): the tracker's rule. */

@@ -87,10 +87,23 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
       storage: storageOk() ? 'ok' : 'low', memory: opts.store ? { historian: opts.historian?.status() ?? null, funderQueue: opts.funders?.pending ?? null } : null };
   });
 
-  const coinOr404 = (address: string, reply: FastifyReply) => {
+  const discoverLimit = limiter(20, 60_000);
+  const resolveCoin = async (address: string, ip?: string): Promise<CoinState | undefined> => {
+    const hit = edge.tracker.coin(address);
+    if (hit) return hit;
+    if (ip && !discoverLimit(ip)) return undefined;
+    return edge.resolveCoin(address);
+  };
+  const coinOr404 = async (address: string, reply: FastifyReply, ip?: string) => {
     if (!isAddress(address, { strict: false })) { void fail(reply, 400, 'bad_request', 'Not an address.'); return null; }
-    const coin = edge.tracker.coin(address);
-    if (!coin) { void fail(reply, 404, 'not_found', `EKO follows ${text.launches} from the last 24 hours on ${chain.name}; this coin is not one of them yet.`); return null; }
+    const coin = await resolveCoin(address, ip);
+    if (!coin) {
+      const msg = edge.chain.discover && edge.tracker.head > 0n
+        ? `No active pool or launch found for this address on ${chain.name}.`
+        : `EKO follows ${text.launches} from the last 24 hours on ${chain.name}; this coin is not one of them yet.`;
+      void fail(reply, 404, 'not_found', msg);
+      return null;
+    }
     return coin;
   };
   // Newest activity first: an hour's volume, then age (rank.ts; the background checks follow the same order).
@@ -200,11 +213,11 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   app.get('/v2/radar', radar);
   // One coin's row, for its page (it needs only this, not the 100-row list): from the shared list when the coin is on
   // it, else built for that coin alone. `row` is null for a coin the edge does not follow.
-  const oneRow = async (req: { params: { address: string } }) => {
+  const oneRow = async (req: { params: { address: string }; ip?: string }) => {
     const key = req.params.address.toLowerCase();
     const listed = radarCache?.body.rows.find(r => r.address.toLowerCase() === key);
     if (listed) return { row: current({ rows: [listed] }).rows[0] };
-    const coin = isAddress(req.params.address, { strict: false }) ? edge.tracker.coin(req.params.address) : undefined;
+    const coin = isAddress(req.params.address, { strict: false }) ? await resolveCoin(req.params.address, req.ip) : undefined;
     return { row: coin ? withExtras(coin, radarRow(coin, edge.assessment(coin.token), edge.ctx(), 0)) : null };
   };
   app.get<{ Params: { address: string } }>('/v1/radar/:address', oneRow);
@@ -282,19 +295,27 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   // The header search box: a ticker or name among the coins the edge follows. A pasted address opens the coin page
   // without asking; it comes here only to be matched like any other text.
   app.get<{ Querystring: { q?: string } }>('/v1/search', async (req) => {
+    const raw = String(req.query.q ?? '').trim();
+    let matches = findCoins(raw);
+    if (!matches.length && isAddress(raw, { strict: false })) {
+      const discovered = await resolveCoin(raw, req.ip);
+      if (discovered) matches = [{ rank: 0, coin: discovered }];
+    }
     const ctx = edge.ctx();
-    return { rows: findCoins(String(req.query.q ?? '')).map(m => coinSummary(m.coin, edge.assessment(m.coin.token), ctx)) };
+    return { rows: matches.map(m => coinSummary(m.coin, edge.assessment(m.coin.token), ctx)) };
   });
 
   // A scan: the /scan page, share links (/scan/<address>) and API clients ask for one coin by address, ticker or name.
-  // An address of a coin the edge follows, or a single match, is answered with its card (verdict, sell check, flow);
-  // several matches are offered to pick from; anything else says plainly why there is no card.
-  const scan = async (raw: string): Promise<ScanResult> => {
+  // An address of a coin the edge follows (or discovered on-chain on demand), or a single match, is answered with its
+  // card (verdict, sell check, flow); several matches are offered to pick from; anything else says plainly why.
+  const scan = async (raw: string, ip?: string): Promise<ScanResult> => {
     const q = raw.trim().slice(0, 80), share = (id: string) => `/scan/${encodeURIComponent(id)}`;
     const ready = async (c: CoinState): Promise<ScanResult> => ({ id: c.token, status: 'ready', card: coinCard(c, await edge.fresh(c), edge.ctx()), shareUrl: share(c.token) });
     if (isAddress(q, { strict: false })) {
-      const c = edge.tracker.coin(q);
-      return c ? ready(c) : { id: q, status: 'not_found', shareUrl: share(q), message: `EKO follows ${text.launches} from the last 24 hours on ${chain.name}; this coin is not one of them.` };
+      const c = await resolveCoin(q, ip);
+      return c ? ready(c) : { id: q, status: 'not_found', shareUrl: share(q), message: edge.chain.discover && edge.tracker.head > 0n
+        ? `No active pool or launch found for this address on ${chain.name}.`
+        : `EKO follows ${text.launches} from the last 24 hours on ${chain.name}; this coin is not one of them.` };
     }
     const found = findCoins(q), exact = found.filter(m => m.rank <= 1);
     if (exact.length === 1 || found.length === 1) return ready((exact[0] ?? found[0])!.coin);
@@ -304,13 +325,13 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   };
   app.get<{ Querystring: { q?: string } }>('/v1/scan', async (req, reply) => {
     const q = String(req.query.q ?? '').trim();
-    return q ? scan(q) : fail(reply, 400, 'bad_request', 'Give a contract address, ticker or name as q.');
+    return q ? scan(q, req.ip) : fail(reply, 400, 'bad_request', 'Give a contract address, ticker or name as q.');
   });
   app.post<{ Body: { query?: unknown } }>('/v1/scan', { bodyLimit: 4096 }, async (req, reply) => {
     const q = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
-    return q ? scan(q) : fail(reply, 400, 'bad_request', 'Give a contract address, ticker or name as query.');
+    return q ? scan(q, req.ip) : fail(reply, 400, 'bad_request', 'Give a contract address, ticker or name as query.');
   });
-  app.get<{ Params: { id: string } }>('/v1/scan/:id', async (req) => scan(decodeURIComponent(req.params.id)));
+  app.get<{ Params: { id: string } }>('/v1/scan/:id', async (req) => scan(decodeURIComponent(req.params.id), req.ip));
 
   const feed = async (req: { query: { kinds?: string } }) => {
     const kinds = new Set((req.query.kinds ?? '').split(',').filter(Boolean));
@@ -321,17 +342,17 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   app.get<{ Querystring: { kinds?: string } }>('/v2/feed', feed);
 
   app.get<{ Params: { address: string } }>('/v1/coins/:address', async (req, reply) => {
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     return coinCard(coin, await edge.fresh(coin), edge.ctx());
   });
   app.get<{ Params: { address: string } }>('/v1/coins/:address/verdict', async (req, reply) => {
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     return (await edge.fresh(coin))?.verdict ?? pendingVerdict(coin, Number(edge.tracker.head));
   });
   const replayLimit = limiter(60, 60_000);
   app.get<{ Params: { address: string } }>('/v1/coins/:address/sell-check/replay', async (req, reply) => {
     if (!replayLimit(req.ip)) return fail(reply, 429, 'rate_limited', 'Too many requests; slow down.');
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     const assessment = edge.assessment(coin.token) ?? await edge.fresh(coin);
     if (!assessment) return fail(reply, 404, 'not_found', 'Coin has not been assessed yet.');
     const route = edge.chain.sellRoute?.(coin, assessment) ?? null;
@@ -409,7 +430,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   };
 
   app.get<{ Params: { address: string }; Querystring: { tf?: string; from?: string; to?: string } }>('/v1/coins/:address/candles', async (req, reply) => {
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     const tf = (req.query.tf && req.query.tf in TIMEFRAMES ? req.query.tf : '1m') as Timeframe;
     const ctx = edge.ctx(), from = Number(req.query.from ?? 0), to = Number(req.query.to ?? ctx.nowSec);
     const lastTradeTs = coin.trades.at(-1)?.ts ?? null;
@@ -426,7 +447,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   // Wallet labels (agent / crew / human) are not computed by the edge yet: no markers rather than unlabelled ones.
   app.get('/v1/coins/:address/markers', async () => ({ markers: [], unavailable: ['labels'] }));
   app.get<{ Params: { address: string }; Querystring: { window?: string } }>('/v1/coins/:address/flow', async (req, reply) => {
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     const window = (['5m', '1h', '24h'].includes(req.query.window ?? '') ? req.query.window : '1h') as '5m' | '1h' | '24h';
     const ctx = edge.ctx();
     const cacheKey = `${window}:${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}:${Math.floor(ctx.nowSec / 5)}`;
@@ -440,7 +461,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   app.get<{ Params: { address: string }; Querystring: { wallet?: string } }>('/v1/coins/:address/position', async (req, reply) => {
     const rawWallet = typeof req.query.wallet === 'string' ? req.query.wallet.trim() : '';
     if (!isAddress(rawWallet, { strict: false })) return fail(reply, 400, 'bad_request', 'Not a wallet address.');
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     const wallet = rawWallet.toLowerCase();
     const ctx = edge.ctx();
     const book = positionsOf(coin, { excluded: edge.chain.excluded(coin) });
@@ -461,7 +482,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   });
   app.get<{ Params: { address: string } }>('/v2/coins/:address/holder-quality', async (req, reply) => {
     if (!analyticsLimit(req.ip)) return fail(reply, 429, 'rate_limited', 'Too many requests; slow down.');
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     const ctx = edge.ctx();
     const key = `${activityKey(coin)}:${usdBucket(ctx.hypeUsd)}:${Math.floor(ctx.nowSec / 30)}`;
     const hit = holderQualityCache.get(coin);
@@ -474,7 +495,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   });
   app.get<{ Params: { address: string }; Querystring: { at?: string; windowMin?: string } }>('/v2/coins/:address/precall', async (req, reply) => {
     if (!analyticsLimit(req.ip)) return fail(reply, 429, 'rate_limited', 'Too many requests; slow down.');
-    const coin = coinOr404(req.params.address, reply); if (!coin) return reply;
+    const coin = await coinOr404(req.params.address, reply, req.ip); if (!coin) return reply;
     const ctx = edge.ctx();
     const rawAt = req.query.at;
     const rawWin = req.query.windowMin;

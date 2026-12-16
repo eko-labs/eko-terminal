@@ -38,7 +38,7 @@ import { TRADE_COPY } from '../../copy/trade';
 import { useReconnecting } from '../../lib/useReconnecting';
 import { launchpadLabel, quotedIn } from '../../copy/chain';
 /** Robinhood Chain launchpads whose coins trade in a Uniswap pool from launch (no curve to show progress on). */
-const POOL_LAUNCHPADS: ReadonlySet<string> = new Set(['pangea', 'longxyz', 'unbranded']);
+const POOL_LAUNCHPADS: ReadonlySet<string> = new Set(['pangea', 'longxyz', 'unbranded', 'other']);
 import { coinElsewhere, coinExplorer } from '../../lib/coinLinks';
 import { CoinSocials } from '../../components/CoinSocials';
 import { CoinDetailScope, CoinSlotScope, TabSections, ToolRow, sectionAnchor, useTabSections } from '../../components/coinSlots';

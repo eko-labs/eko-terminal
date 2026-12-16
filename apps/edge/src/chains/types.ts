@@ -199,4 +199,9 @@ export interface ChainAdapter {
    *  ended when complete: a first lookup can take many minutes, a restart midway should not lose the coins already
    *  read, and an old coin's history (hundreds of thousands of logs) must never be held whole. */
   active?(rpc: Rpc, from: bigint, to: bigint, known: { token(token: string): boolean; pool(id: string): boolean }, minQuote: number, history: () => HistorySink): Promise<void>;
+  /** On-demand discovery of any contract address not currently in tracker memory (e.g. an older coin or any Uniswap v4
+   *  pool). Returns a hydrated CoinState ready for live tracking and probing, or null when no supported pool/curve exists. */
+  discover?(address: Address, to: bigint, deps: { rpc: Rpc; archiveRpc: Rpc; nowSec: number; headTs: number; blockTimeSec: number; maxTrades: number; maxFlows: number }): Promise<CoinState | null>;
+  /** Periodic background discovery of the hottest untracked pools and active filling bonding curves. */
+  discoverActive?(to: bigint, known: { token(token: string): boolean; pool(id: string): boolean }, deps: { rpc: Rpc; archiveRpc: Rpc; nowSec: number; headTs: number; blockTimeSec: number; maxTrades: number; maxFlows: number }): Promise<CoinState[]>;
 }

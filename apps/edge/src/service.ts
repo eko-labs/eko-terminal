@@ -1,3 +1,4 @@
+import { getAddress, isAddress } from 'viem';
 import type { ElysiumRegistry } from '@eko/chain';
 import { judge, probeCapturedInEarlyWindow, readNames, sellCheckOutstanding, type Assessment, type Probed } from './assess.js';
 import { chainOf } from './chains/elysium/index.js';
@@ -58,6 +59,9 @@ export class Edge {
   readonly probes = new Map<string, Probed>();
   private readonly judged = new Map<string, { key: string; a: Assessment }>();
   private readonly inFlight = new Map<string, Promise<Assessment | null>>();
+  private readonly discoverInFlight = new Map<string, Promise<CoinState | undefined>>();
+  private readonly discoverMiss = new Map<string, number>();
+  private readonly discoverAt: number[] = [];
   private readonly queue: string[] = [];
   private readonly queued = new Set<string>();
   private running = 0;
@@ -280,6 +284,69 @@ export class Edge {
     const job = this.check(coin);
     const timeout = new Promise<null>(resolve => setTimeout(resolve, waitMs, null));
     return (await Promise.race([job, timeout])) ?? this.assessment(coin.token);
+  }
+
+  /**
+   * Look up a coin in live memory, or discover it on-chain on demand when the chain adapter supports discovery.
+   * Coalesces concurrent requests per address, negative-caches misses for 5 min, and enforces a global outbound budget.
+   */
+  async resolveCoin(address: string, waitMs = 10_000): Promise<CoinState | undefined> {
+    if (!isAddress(address, { strict: false })) return undefined;
+    const existing = this.tracker.coin(address);
+    if (existing) return existing;
+    if (!this.chain.discover || this.tracker.head === 0n) return undefined;
+    const key = address.toLowerCase();
+    const pending = this.discoverInFlight.get(key);
+    if (pending) return pending;
+    const nowMs = this.opts.now();
+    if (nowMs < this.pausedUntil) return undefined;
+    const missUntil = this.discoverMiss.get(key);
+    if (missUntil && missUntil > nowMs) return undefined;
+    if (missUntil) this.discoverMiss.delete(key);
+
+    while (this.discoverAt.length && nowMs - this.discoverAt[0]! >= 60_000) this.discoverAt.shift();
+    if (this.discoverAt.length >= 30) return undefined;
+    this.discoverAt.push(nowMs);
+
+    const discover = this.chain.discover;
+    const job = (async (): Promise<CoinState | undefined> => {
+      try {
+        const nowSec = Math.floor(this.opts.now() / 1000);
+        const found = await Promise.race([
+          discover(getAddress(key), this.tracker.head, {
+            rpc: this.rpc,
+            archiveRpc: this.tracker.archiveClient,
+            nowSec,
+            headTs: this.tracker.headTs || nowSec,
+            blockTimeSec: this.chain.profile.blockTimeSec,
+            maxTrades: this.tracker.maxTradesPerCoin,
+            maxFlows: this.tracker.maxFlowsPerCoin,
+          }),
+          new Promise<'timeout'>(resolve => setTimeout(resolve, waitMs, 'timeout')),
+        ]);
+        if (found === 'timeout') return undefined;
+        if (!found) {
+          this.discoverMiss.set(key, this.opts.now() + 5 * 60_000);
+          while (this.discoverMiss.size > 1_000) {
+            const oldest = this.discoverMiss.keys().next().value;
+            if (oldest !== undefined) this.discoverMiss.delete(oldest);
+            else break;
+          }
+          return undefined;
+        }
+        this.discoverMiss.delete(key);
+        const adopted = this.tracker.adopt(found);
+        this.opts.log?.('coin_discovered', { token: adopted.token, symbol: adopted.symbol, launchpad: adopted.launchpad, trades: adopted.trades.length });
+        return adopted;
+      } catch (error) {
+        this.opts.log?.('coin_discover_failed', { token: key, error: String((error as Error).message).slice(0, 160) });
+        return undefined;
+      } finally {
+        this.discoverInFlight.delete(key);
+      }
+    })();
+    this.discoverInFlight.set(key, job);
+    return job;
   }
 
   private naming = false;

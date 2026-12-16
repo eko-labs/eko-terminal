@@ -41,12 +41,11 @@ export const ROBINHOOD_PROFILE: ChainProfile = {
   publicRpm: 270, historianFromBlock: 26_841_846,
   // 35 blocks (~3.5 s): Pons's anti-snipe tax runs 3 s (99%, 6.18%, 0.19%), so bots buy as it ends; the same first-35-block
   // window the Pons calibration (config v1, bundle_dump.firstBlocks) used for early-block buys.
-  // About to graduate from 30% of the curve: a Pons curve spends most of its life under a third full, and the coins
-  // traders watch for graduation (other terminals' "almost bonded") are the ones past it.
-  playbooks: SINGLE_PROBE_PLAYBOOK_CONFIG, sniperBlocks: 35, nearGradBps: 3000, price: { url: HYPERLIQUID_INFO, symbol: 'ETH' },
+  // About to graduate from 10% of the curve (0.42 ETH on Pons): catches active runners well before graduation while
+  // keeping zero-activity launches in New.
+  playbooks: SINGLE_PROBE_PLAYBOOK_CONFIG, sniperBlocks: 35, nearGradBps: 1000, price: { url: HYPERLIQUID_INFO, symbol: 'ETH' },
   venue: 'rhc', outcomeVersion: 'robinhood-1', mcp: { name: 'eko-robinhood', title: 'EKO (Robinhood Chain)' },
-  // Every launchpad EKO follows here, not Pons alone: Pons (bonding curve, then a v4 pool), and Pangea, long.xyz and the
-  // unbranded launcher (each in its own v4 pool from launch; with more_launchpads, long.xyz's token-quoted pools too).
-  text: { launches: 'launches (Pons, Pangea, long.xyz and unbranded launchers)', token: 'launchpad coin', coins: 'launchpad coins', earlyFee: "Pons' launch snipe tax", tradeVenue: 'Pons curve or Uniswap v4' },
-  launchpads: [{ id: 'pons', name: 'Pons' }, { id: 'pangea', name: 'Pangea' }, { id: 'longxyz', name: 'long.xyz' }, { id: 'unbranded', name: 'unbranded launchers' }],
+  // Every launchpad and Uniswap v4 pool EKO follows on Robinhood Chain.
+  text: { launches: 'launches (Pons, Pangea, long.xyz, unbranded launchers and Uniswap v4 pools)', token: 'launchpad coin', coins: 'launchpad coins', earlyFee: "Pons' launch snipe tax", tradeVenue: 'Pons curve or Uniswap v4' },
+  launchpads: [{ id: 'pons', name: 'Pons' }, { id: 'pangea', name: 'Pangea' }, { id: 'longxyz', name: 'long.xyz' }, { id: 'unbranded', name: 'unbranded launchers' }, { id: 'other', name: 'Uniswap v4' }],
 };

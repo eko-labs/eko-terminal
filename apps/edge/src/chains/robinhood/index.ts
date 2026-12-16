@@ -6,7 +6,8 @@ import { ROBINHOOD_PROFILE } from '../profiles.js';
 import { robinhoodVenue } from '../robinhood-venue.js';
 import type { ChainAdapter, JudgeFacts } from '../types.js';
 import { robinhoodAddresses, type RobinhoodAddresses } from './addresses.js';
-import { applyRobinhoodEvent, CURVE_BUY_TOPIC, CURVE_SELL_TOPIC, decodeRobinhoodLog, INITIALIZE_TOPIC, isRobinhoodLaunch, LONG_CREATE_TOPIC, NATIVE_TOPIC, PANGEA_POOL_TOPIC, pangeaPoolKey, quotedSwapTrade, robinhoodLogQueries, TOKEN_LAUNCHED_TOPIC, type DecodeOptions, type RobinhoodCoinState } from './events.js';
+import { applyRobinhoodEvent, CURVE_BUY_TOPIC, CURVE_SELL_TOPIC, decodeRobinhoodLog, INITIALIZE_TOPIC, isRobinhoodLaunch, LONG_CREATE_TOPIC, NATIVE_TOPIC, PANGEA_POOL_TOPIC, pangeaPoolKey, quotedSwapTrade, robinhoodLogQueries, TOKEN_LAUNCHED_TOPIC, universalPoolCoin, type DecodeOptions, type RobinhoodCoinState } from './events.js';
+import { discoverActiveRobinhood, discoverRobinhoodCoin } from './discover.js';
 import { EthUsd, QuotePrices } from './price.js';
 import type { NativeUsd } from '../../hype.js';
 import { probeRobinhoodCoin, robinhoodExcluded, type RobinhoodProbed } from './probe.js';
@@ -262,6 +263,16 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
   // Busy pools EKO cannot follow (a Pons pool in USDG or a token, a long.xyz pool quoted in a coin EKO cannot price, a
   // key not rebuilt): not resolved again (active).
   const notNative = new Set<string>();
+  // Untracked v4 pools skipped by universal active discovery (core quote pairs, unpriced pairs, already-indexed tokens).
+  const skipDiscoverPools = new Set<string>();
+  const ensureQuotes = async (tokens: Address[], rpc: Rpc) => {
+    if (!quotes) return;
+    let added = false;
+    for (const t of tokens) {
+      if (!quotes.asset(t) && !quotes.isRejected(t)) { quotes.want(t); added = true; }
+    }
+    if (added) await quotes.refresh(rpc);
+  };
   // Busy pools already resolved to their coin: not asked for a receipt again (each round re-ranks them by volume).
   const resolved = new Map<string, Candidate>();
 
@@ -447,10 +458,19 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
         return;
       }
       if (e.kind === 'pool_init' || e.kind === 'liquidity') {
-        // A pool-launched coin's own pool: its key (long.xyz), opening price, or launch position. Nothing else.
+        // A pool-launched coin's own pool: its key (long.xyz), opening price, or launch position.
         // A token-quoted pool's coin may be either currency (address order).
         const coin = e.kind === 'pool_init' ? t.coin(e.token) ?? (e.key.currency0 !== zeroAddress ? t.coin(e.key.currency0) : undefined) : t.coinByPool(e.poolId);
-        if (!coin || coin.launchpad === 'pons') return;
+        if (!coin) {
+          // Universal Uniswap v4 pool ingestion (more_launchpads): index any newly initialized native-ETH or priced-quote
+          // pool directly from its Initialize event, even if no hardcoded launchpad contract announced it.
+          if (e.kind === 'pool_init' && options.moreLaunchpads) {
+            const created = universalPoolCoin(e, addrs, ts, quoteOf);
+            if (created) t.launch(created as unknown as CoinState, log);
+          }
+          return;
+        }
+        if (coin.launchpad === 'pons') return;
         const next = applyRobinhoodEvent(rh(coin), e, { addrs, ts, quote: quoteOf });
         if (!next || next === rh(coin)) return;
         const linked = !coin.key && next.key;
@@ -486,6 +506,15 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
         }
         catch { /* displays keep 18 until the next check reads it */ }
       }
+      // Coins whose ERC-20 mint occurred before pool Initialize (direct PositionManager launches or discovered pools)
+      // start with supply 0n: read totalSupply() once so FDV and circulating figures are always populated.
+      if (coin.supply === 0n && coin.launchpad !== 'pons') {
+        try {
+          const s = BigInt(await deps.rpc.request({ method: 'eth_call', params: [{ to: coin.token, data: '0x18160ddd' }, 'latest'] }) as Hex);
+          if (s > 0n) coin.supply = s;
+        }
+        catch { /* retried on next probe */ }
+      }
       // long.xyz: which fee module the pool's hook calls (fixed at launch), read once; it decides whether the hook is reviewed.
       if (coin.launchpad === 'longxyz' && !coin.longModule) {
         try {
@@ -513,6 +542,10 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
         return { pair: { token: c.quote, balance: slot }, amount: BigInt(Math.round(whole * 1e6)) * 10n ** BigInt(decimals) / 10n ** 6n };
       };
       const p = await probeRobinhoodCoin(rh(coin), block, { rpc: deps.rpc, addrs, ethUsd: deps.hypeUsd, quoteProbe, ...(deps.now ? { now: deps.now } : {}) }, priorTips);
+      // Sync live on-chain Pons bonding curve reserves back to the tracked coin so graduation progress stays exact.
+      if (p.pons && coin.curve && !coin.graduated) {
+        coin.curve = { ...coin.curve, realQuoteReserve: p.pons.realQuoteReserve, realTokenReserve: p.pons.realTokenReserve };
+      }
       // A probe inside Pons' 3s snipe decay or long.xyz's 10–14s Doppler launch-fee decay paid up to 99% going in:
       // mark earlyUntil (with safety buffer) so judge() never evaluates it as a steady-state honeypot and service.ts
       // re-probes immediately after the window ends.
@@ -785,5 +818,36 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
       }));
       if (failed) console.log(JSON.stringify({ t: new Date().toISOString(), event: 'curve_rebase_failed', coins: failed, of: list.length }));
     },
+    async discover(address, to, deps) {
+      return discoverRobinhoodCoin(address, to, {
+        ...deps,
+        addrs,
+        quoteOf,
+        ensureQuotes,
+        deployBlockFn: deployBlock,
+      });
+    },
+    ...(options.moreLaunchpads ? {
+      async discoverActive(to: bigint, known: { token(t: string): boolean; pool(id: string): boolean }, deps: { rpc: Rpc; archiveRpc: Rpc; nowSec: number; headTs: number; blockTimeSec: number; maxTrades: number; maxFlows: number }) {
+        const coins = await discoverActiveRobinhood(to, known, skipDiscoverPools, {
+          ...deps,
+          addrs,
+          quoteOf,
+          ensureQuotes,
+          deployBlockFn: deployBlock,
+        });
+        if (coins.length) {
+          console.log(JSON.stringify({
+            t: new Date().toISOString(),
+            event: 'discover_active',
+            adopted: coins.length,
+            curves: coins.filter(c => !!c.curve && !c.graduated).length,
+            pools: coins.filter(c => !c.curve || c.graduated).length,
+            tokens: coins.map(c => ({ token: c.token, symbol: c.symbol, launchpad: c.launchpad })),
+          }));
+        }
+        return coins;
+      },
+    } : {}),
   };
 }

@@ -42,7 +42,7 @@ export function graduationBps(c: CoinState, openMcapHype = DEFAULT_OPEN_MCAP_HYP
   if (c.curve) return c.curve.graduationThreshold > 0n ? Math.min(10_000, Number((c.curve.realQuoteReserve * 10_000n) / c.curve.graduationThreshold)) : null;
   // Robinhood Chain's pool launchpads have no graduation (Pangea's creator even sets the opening market cap, up to about
   // $100,000 seen): Elysium's market-cap line would read a made-up price as progress.
-  if (c.launchpad === 'pangea' || c.launchpad === 'longxyz' || c.launchPosition) return null;
+  if (c.launchpad === 'pangea' || c.launchpad === 'longxyz' || c.launchpad === 'other' || c.launchPosition) return null;
   const price = c.trades.at(-1)?.priceHype ?? 0;
   if (c.launchpad === 'montra') {
     if (c.quote !== zeroAddress || !c.openPrice) return null;

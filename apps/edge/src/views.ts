@@ -211,8 +211,8 @@ export function pairColumn(c: CoinState, ctx: ViewContext): PairRow['column'] {
   return (progressBps(c, ctx) ?? 0) >= (ctx.nearGradBps ?? HALF_WAY_BPS) ? 'near_grad' : 'new';
 }
 
-/** Robinhood Chain coins launched straight into their own v4 pool (Pangea, long.xyz, the unbranded launcher). */
-const robinhoodPoolLaunch = (c: CoinState) => c.launchpad === 'pangea' || c.launchpad === 'longxyz' || !!c.launchPosition;
+/** Robinhood Chain coins launched straight into their own v4 pool (Pangea, long.xyz, unbranded, or direct Uniswap v4). */
+const robinhoodPoolLaunch = (c: CoinState) => c.launchpad === 'pangea' || c.launchpad === 'longxyz' || c.launchpad === 'other' || !!c.launchPosition;
 /** A Pons coin's curve holds its reserves until graduation; after it, the lock is claimed only once the probe proved it. */
 const unprovenPonsLock = (c: CoinState, a: Assessment | undefined) => c.launchpad === 'pons' && c.graduated && a?.lp !== 'locked';
 

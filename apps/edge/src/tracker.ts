@@ -29,7 +29,9 @@ export interface CoinState {
   /** When EKO first checked the coin (unix seconds), kept across restarts by the snapshot; -1 when EKO first saw it
    *  more than an hour after its launch (restored, recovered or found late), so it is left out of the scan-time median. */
   firstScanSec?: number;
-  launchpad: LaunchpadId | 'pons' | 'pangea' | 'longxyz';
+  launchpad: LaunchpadId | 'pons' | 'pangea' | 'longxyz' | 'other';
+  /** Unix seconds until which an on-demand discovered coin stays in memory regardless of age/volume. */
+  pinnedUntil?: number;
   /**
    * A coin quoted in a token (`quote`) whose swaps the chain converts into native currency at that token's price when
    * each is applied (ChainAdapter.quotedTrade): its trades, volume, net flow and opening price are then in native units,
@@ -123,6 +125,8 @@ export interface TrackerOptions {
   activeQuote24h?: number;
   maxTradesPerCoin?: number;
   maxFlowsPerCoin?: number;
+  /** Hard cap on tracked coins in memory; when exceeded, oldest lowest-activity non-pinned coins are evicted first. */
+  maxCoins?: number;
   /** Default: the chain profile's. */
   blockTimeSec?: number;
   now?: () => number;
@@ -135,7 +139,7 @@ export interface TrackerOptions {
 
 /** The most trades and transfers a coin keeps by default (TrackerOptions): past them the oldest trades are dropped and
  *  the oldest transfers folded (compactFlows). */
-export const MAX_TRADES_PER_COIN = 5000, MAX_FLOWS_PER_COIN = 20_000;
+export const MAX_TRADES_PER_COIN = 5000, MAX_FLOWS_PER_COIN = 20_000, MAX_TRACKED_COINS = 3_000;
 /** The default start-up replay in seconds (32,400 blocks at Elysium's ~98 ms). */
 export const BACKFILL_SEC = 3_175.2;
 const hex = (n: bigint | number) => `0x${n.toString(16)}`;
@@ -150,6 +154,8 @@ export function quote24h(c: CoinState, nowSec: number): number {
 }
 /** How often a running tracker looks for graduates still trading that it does not follow (chain.active). */
 const ACTIVE_EVERY_SEC = 1800;
+/** How often a running tracker scans for hot untracked pools and active filling bonding curves (chain.discoverActive). */
+const DISCOVER_ACTIVE_EVERY_SEC = 180;
 /** A start that restored fewer coins than this rebuilds the memory window's launches from the chain (chain.graduates). */
 export const FULL_WARM_BELOW = 200;
 const big = (h: Hex) => BigInt(h);
@@ -180,9 +186,27 @@ export class Tracker implements TrackerCore {
     this.chunk = options.chunk ?? this.chain.profile.tracker.chunk;
     this.opts = { backfillBlocks: options.backfillBlocks ?? this.chain.profile.tracker.backfillBlocks ?? Math.round(BACKFILL_SEC / blockTimeSec), keepSec: options.keepSec ?? 90_000,
       activeQuote24h: options.activeQuote24h ?? this.chain.profile.tracker.activeQuote24h ?? 0, maxTradesPerCoin: options.maxTradesPerCoin ?? MAX_TRADES_PER_COIN,
-      maxFlowsPerCoin: options.maxFlowsPerCoin ?? MAX_FLOWS_PER_COIN, blockTimeSec, now: options.now ?? (() => Date.now() / 1000) };
+      maxFlowsPerCoin: options.maxFlowsPerCoin ?? MAX_FLOWS_PER_COIN, maxCoins: options.maxCoins ?? MAX_TRACKED_COINS, blockTimeSec, now: options.now ?? (() => Date.now() / 1000) };
     this.onLaunch = options.onLaunch;
     this.archive = options.archiveRpc ?? rpc;
+  }
+
+  get archiveClient(): Rpc { return this.archive; }
+  get maxTradesPerCoin(): number { return this.opts.maxTradesPerCoin; }
+  get maxFlowsPerCoin(): number { return this.opts.maxFlowsPerCoin; }
+
+  /** Admit an on-demand discovered coin into live tracking; returns the existing entry if already tracked. */
+  adopt(coin: CoinState): CoinState {
+    const k = coin.token.toLowerCase();
+    const existing = this.coins.get(k);
+    if (existing) {
+      if (coin.pinnedUntil && (!existing.pinnedUntil || coin.pinnedUntil > existing.pinnedUntil)) existing.pinnedUntil = coin.pinnedUntil;
+      return existing;
+    }
+    this.coins.set(k, coin);
+    this.index(coin);
+    this.onLaunch?.(coin);
+    return coin;
   }
 
   coin(address: string): CoinState | undefined { return this.coins.get(address.toLowerCase()); }
@@ -232,16 +256,38 @@ export class Tracker implements TrackerCore {
     await this.syncTo(this.head);
   }
 
-  /** A coin stays while it is inside the memory window, or graduated (or trading in its own pool from launch: chain.pooled)
-   *  and still trading (activeQuote24h). */
+  /** A coin stays while it is inside the memory window, pinned by a recent on-demand lookup, an active filling bonding
+   *  curve, or graduated (or trading in its own pool from launch: chain.pooled) and still trading (activeQuote24h). */
   private kept(c: CoinState, cutoff: number, nowSec: number): boolean {
-    return alive(c) >= cutoff || (this.settled(c) && this.opts.activeQuote24h > 0 && quote24h(c, nowSec) >= this.opts.activeQuote24h);
+    const activeCurve = !!c.curve && !c.graduated && c.curve.graduationThreshold > 0n
+      && (c.curve.realQuoteReserve * 10n >= c.curve.graduationThreshold || quote24h(c, nowSec) >= 0.25);
+    return alive(c) >= cutoff || (c.pinnedUntil ?? 0) > nowSec || activeCurve
+      || (this.settled(c) && this.opts.activeQuote24h > 0 && quote24h(c, nowSec) >= this.opts.activeQuote24h);
   }
   private settled(c: CoinState): boolean { return c.graduated || !!this.chain.pooled?.(c); }
 
   private activeAt = 0;
   private activeRun: Promise<void> | null = null;
   private activeFound: { coins: CoinState[]; feed: FeedEvent[]; to: bigint }[] = [];
+  private discoverActiveAt = 0;
+  private discoverActiveRun: Promise<void> | null = null;
+  private discoverActiveFound: CoinState[] = [];
+  /** Look for hot untracked pools and active ungraduated bonding curves in the background (chain.discoverActive). */
+  private findDiscoverActive(to: bigint): void {
+    if (!this.chain.discoverActive || to === 0n || this.discoverActiveRun) return;
+    this.discoverActiveAt = this.opts.now();
+    this.discoverActiveRun = this.chain.discoverActive(
+      to,
+      { token: (t) => this.coins.has(t.toLowerCase()), pool: (id) => this.byPool.has(id.toLowerCase()) },
+      { rpc: this.rpc, archiveRpc: this.archive, nowSec: Math.floor(this.opts.now()), headTs: this.headTs || Math.floor(this.opts.now()), blockTimeSec: this.opts.blockTimeSec, maxTrades: this.opts.maxTradesPerCoin, maxFlows: this.opts.maxFlowsPerCoin },
+    )
+      .then(coins => { if (coins.length) this.discoverActiveFound.push(...coins); })
+      .catch(() => { /* retried on next round */ })
+      .finally(() => { this.discoverActiveRun = null; });
+  }
+  private applyDiscoverActive(): void {
+    for (const coin of this.discoverActiveFound.splice(0)) this.adopt(coin);
+  }
   /** Look for graduates still trading that EKO does not follow (chain.active), in the background: the lookup reads each
    *  one's whole history and can take many minutes, so the tracker keeps syncing and takes each coin over on the tick
    *  after its history is read (a restart midway keeps the coins already taken: the snapshot saves them). Each history is
@@ -325,7 +371,9 @@ export class Tracker implements TrackerCore {
       } catch { /* retried with the next graduation it sees; the coin otherwise ages in normally */ }
     }
     await this.applyActive();
+    this.applyDiscoverActive();
     if (this.opts.now() - this.activeAt >= ACTIVE_EVERY_SEC) this.findActive(this.cursor);
+    if (this.opts.now() - this.discoverActiveAt >= DISCOVER_ACTIVE_EVERY_SEC) this.findDiscoverActive(this.cursor);
     this.prune();
   }
 
@@ -440,5 +488,21 @@ export class Tracker implements TrackerCore {
   private prune() {
     const now = this.headTs || this.opts.now(), cutoff = now - this.opts.keepSec;
     for (const [key, coin] of this.coins) if (!this.kept(coin, cutoff, now)) { this.coins.delete(key); this.unlink(coin); }
+    if (this.coins.size > this.opts.maxCoins) {
+      const isActiveCurve = (c: CoinState) => !!c.curve && !c.graduated && c.curve.graduationThreshold > 0n && c.curve.realQuoteReserve * 10n >= c.curve.graduationThreshold;
+      const evictable = [...this.coins.entries()]
+        .filter(([, c]) => (c.pinnedUntil ?? 0) <= now && !isActiveCurve(c))
+        .sort(([, a], [, b]) => {
+          const qa = quote24h(a, now), qb = quote24h(b, now);
+          if ((qa > 0) !== (qb > 0)) return qa > 0 ? 1 : -1;
+          return qa - qb || alive(a) - alive(b);
+        });
+      const drop = this.coins.size - this.opts.maxCoins;
+      for (let i = 0; i < drop && i < evictable.length; i++) {
+        const [key, coin] = evictable[i]!;
+        this.coins.delete(key);
+        this.unlink(coin);
+      }
+    }
   }
 }
