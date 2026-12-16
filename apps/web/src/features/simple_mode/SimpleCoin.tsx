@@ -17,6 +17,7 @@ import { fetchCoinRow } from '../../lib/coinRow';
 import { CHAIN_KEY } from '../../lib/chain';
 import { serverNow } from '../../lib/clock';
 import { coinElsewhere } from '../../lib/coinLinks';
+import { CoinSocials } from '../../components/CoinSocials';
 import { knownCoinIdentity } from '../../lib/coinIdentity';
 import { formatCoinPrice } from '../../lib/format';
 import { Link } from '../../lib/Link';
@@ -131,6 +132,7 @@ function SimpleCoinPage({ address }: { address: string }) {
             {identity && <span className="sv-tr-tag">{launchpadLabel(identity.launchpad, identity.stage === 'graduated')}</span>}
             <button type="button" className="sv-tr-tag sv-tr-ca num" onClick={copy} title={`Copy ${address}`} aria-label={`Copy contract address ${address}`}>{short(address)}<IconCopy size={12} /></button>
             {elsewhere && <a className="sv-tr-link" href={elsewhere.href} target="_blank" rel="noopener noreferrer">{elsewhere.label}<IconOut size={11} /></a>}
+            <CoinSocials address={address} variant="simple" />
             {devLink && <Link className="sv-tr-link" to={devLink}>Dev</Link>}
           </div>
         </div>

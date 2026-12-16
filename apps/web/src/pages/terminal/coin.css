@@ -38,6 +38,10 @@
 .coin-elsewhere{display:inline-flex;align-items:center;gap:3px;font:inherit;color:var(--muted);text-decoration:none;white-space:nowrap}
 .coin-elsewhere:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .coin-elsewhere svg{width:11px;height:11px;flex:none}
+.coin-socials{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0}
+.coin-social-pill{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 7px;border:1px solid var(--rule2);border-radius:var(--r1);background:#ffffff05;font:500 11px/1 var(--mono);color:var(--ink2);text-decoration:none;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
+.coin-social-pill:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--rule2));color:var(--accent);background:#8fcaf00f}
+.coin-social-pill svg{width:10px;height:10px;flex:none}
 .coin-facts{display:inline-flex;flex-wrap:wrap;align-items:center;row-gap:4px;min-width:0}
 .coin-fact{white-space:nowrap}
 .coin-fact+.coin-fact::before{content:'·';margin:0 8px;color:var(--faint)}

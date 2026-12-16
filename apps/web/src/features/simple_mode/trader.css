@@ -22,6 +22,9 @@
 .sv-tr-ca:hover{border-color:var(--btn-edge-hi);color:var(--ink)}
 .sv-tr-link{display:inline-flex;align-items:center;gap:3px;margin-left:4px;font:400 13px/1 var(--sans);color:var(--ink2);text-decoration:none}
 .sv-tr-link:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.sv-tr-socials{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.sv-tr-social{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:1px solid var(--rule2);border-radius:var(--r1);background:#ffffff06;font:500 11.5px/1 var(--mono);color:var(--ink);text-decoration:none;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
+.sv-tr-social:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--rule2));color:var(--accent);background:#8fcaf00f}
 .sv-tr-actions{display:flex;flex:none;align-items:center;gap:8px}
 .sv-tr-actions .btn{height:32px;padding:0 14px;font-size:13px;white-space:nowrap}
 .sv-tr-bar{display:flex;align-items:flex-end;gap:16px 32px;padding:16px 0 0;border-top:1px solid var(--rule2);min-width:0}

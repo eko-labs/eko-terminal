@@ -141,7 +141,7 @@ if (flags.unknown.length) log('flags_unknown', { names: flags.unknown });
 const features = await loadFeatures(flags.on);
 const alerts = new AlertInbox();
 if (features.length) log('features_on', { flags: features.map(f => f.flag) });
-const app = buildServer(edge, { rpc, relay: relayClient(env.RPC_RELAY_URL ?? env.RPC_PUBLIC_HTTP_URL ?? profile.publicRpc), trustProxyHops: Number(env.TRUST_PROXY_HOPS ?? 1), build: loadBuild(), flags: flags.on, ...(token ? { token } : {}), features, alerts, ...(accounts ? { accounts } : {}), ...(trading ? { trading } : {}), maxTradeUsd, onApproval: (accountId, a) => pushTo?.(accountId, 'approvals', 'approval', a), ...(store ? { store } : {}), ...(historian ? { historian } : {}), ...(funders ? { funders } : {}), webDist: env.WEB_DIST ?? new URL('../../web/dist', import.meta.url).pathname,
+const app = buildServer(edge, { rpc, relay: relayClient(env.RPC_RELAY_URL ?? env.RPC_PUBLIC_HTTP_URL ?? profile.publicRpc), trustProxyHops: Number(env.TRUST_PROXY_HOPS ?? 1), build: loadBuild(), flags: flags.on, ...(token ? { token } : {}), features, alerts, ...(accounts ? { accounts } : {}), ...(trading ? { trading } : {}), maxTradeUsd, onApproval: (accountId, a) => pushTo?.(accountId, 'approvals', 'approval', a), ...(store ? { store } : {}), ...(historian ? { historian } : {}), ...(funders ? { funders } : {}), tokenSocials: address => tokenImages.lookupSocials(address), webDist: env.WEB_DIST ?? new URL('../../web/dist', import.meta.url).pathname,
   landingDist: env.LANDING_DIST ?? new URL('../../landing/dist', import.meta.url).pathname });
 
 const realtime = await registerRealtime(app, edge, { ...(accounts ? { accounts } : {}) });

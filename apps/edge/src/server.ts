@@ -32,6 +32,7 @@ import { rankCoins } from './rank.js';
 import { positions as positionsOf } from './positions.js';
 import { holderQuality, type HolderQuality } from './holder-quality.js';
 import { DEFAULT_WINDOW_MIN, MAX_WINDOW_MIN, MIN_WINDOW_MIN, preCallReport, type PreCallReport } from './precall.js';
+import type { TokenSocials } from './token-images.js';
 
 const fail = (reply: FastifyReply, status: number, error: ErrorCode, message: string) => reply.code(status).send({ error, message });
 const LIMIT = 100, SEARCH_LIMIT = 8;
@@ -57,7 +58,7 @@ export function pickEncoding(accept: string | undefined): 'br' | 'gzip' | null {
 /** Read methods the web app's wallet layer may relay (network badge, balances, token reads). Nothing that sends. */
 export const RELAY_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_getBalance', 'eth_getTransactionCount', 'eth_getCode', 'eth_call', 'eth_gasPrice', 'eth_maxPriorityFeePerGas', 'eth_getBlockByNumber', 'eth_getTransactionReceipt', 'eth_estimateGas']);
 
-export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: string; logger?: boolean; rpc?: Rpc; store?: HistoryStore; historian?: Historian; funders?: FunderTracer; accounts?: AccountStore; trading?: Trading; maxTradeUsd?: number; flags?: ReadonlySet<string>; token?: { address: Address; symbol?: string }; features?: readonly LoadedFeature[]; alerts?: AlertInbox; onApproval?: (accountId: string, a: Approval) => void; trustProxyHops?: number; build?: BuildInfo; relay?: RelayClient } = {}): FastifyInstance {
+export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: string; logger?: boolean; rpc?: Rpc; store?: HistoryStore; historian?: Historian; funders?: FunderTracer; accounts?: AccountStore; trading?: Trading; maxTradeUsd?: number; flags?: ReadonlySet<string>; token?: { address: Address; symbol?: string }; features?: readonly LoadedFeature[]; alerts?: AlertInbox; onApproval?: (accountId: string, a: Approval) => void; trustProxyHops?: number; build?: BuildInfo; relay?: RelayClient; tokenSocials?: (address: string) => Promise<TokenSocials> } = {}): FastifyInstance {
   // Trust exactly the proxies in front of us (Railway: one hop), so a client cannot pick its own req.ip with X-Forwarded-For.
   // JSON bodies are small everywhere; the routes that need more (SIWE contract-wallet signatures, MCP batches) say so.
   const hops = opts.trustProxyHops ?? 1;
@@ -358,6 +359,21 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
       },
       replay,
       note: 'POST replay.jsonRpc directly to chain.rpcUrl to independently execute the buy-then-sell simulation on-chain without trusting EKO.',
+    };
+  });
+  const socialsLimit = limiter(60, 60_000);
+  app.get<{ Params: { address: string } }>('/v1/coins/:address/socials', async (req, reply) => {
+    if (!socialsLimit(req.ip)) return fail(reply, 429, 'rate_limited', 'Too many requests; slow down.');
+    if (!isAddress(req.params.address, { strict: false })) return fail(reply, 400, 'bad_request', 'Not an address.');
+    const address = req.params.address.toLowerCase();
+    const data = opts.tokenSocials ? await opts.tokenSocials(address) : { websites: [], socials: [] };
+    reply.header('cache-control', 'public, max-age=60');
+    return {
+      address,
+      source: 'dexscreener' as const,
+      websites: data.websites,
+      socials: data.socials,
+      ...(data.headerUrl ? { headerUrl: data.headerUrl } : {}),
     };
   });
   // The v2 Guard assessment is not computed by the edge yet: the client falls back to the v1 card and verdict.

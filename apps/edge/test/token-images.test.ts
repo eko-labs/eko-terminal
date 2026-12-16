@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CoinCardSchema, CoinSummarySchema, PairRowSchema, RadarRowSchema } from '@eko/shared';
 import { zeroAddress, type Address } from 'viem';
-import { TokenImageCache } from '../src/token-images.js';
+import { TokenImageCache, sanitizeSocial, sanitizeWebsite } from '../src/token-images.js';
+import { buildServer } from '../src/server.js';
 import { loadChain } from '../src/chains/index.js';
 import { Tracker, type CoinState, type Rpc } from '../src/tracker.js';
 import { Edge } from '../src/service.js';
@@ -176,5 +177,120 @@ describe('image contracts and edge views', () => {
     expect(CoinCardSchema.parse(coinCard(c, undefined, edge.ctx())).identity.imageUrl).toBe(image);
     expect(new Edge(tracker, rpc, chain, chain.price(rpc)).ctx().imageOf).toBeUndefined();
     expect(rpc.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('TokenImageCache socials & /v1/coins/:address/socials', () => {
+  it('extracts and sanitizes websites, socials, and headerUrl from the same DexScreener batch response', async () => {
+    const header = 'https://cdn.dexscreener.com/cms/images/header.png';
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response([{
+      chainId: 'robinhood',
+      baseToken: { address: token },
+      info: {
+        imageUrl: image,
+        header,
+        websites: [
+          { label: 'Docs', url: 'https://docs.example.org/guide' },
+          { label: 'Bad', url: 'http://insecure.example.org' },
+          { label: 'Local', url: 'https://127.0.0.1/admin' },
+          { label: 'Evil', url: 'javascript:alert(1)' },
+        ],
+        socials: [
+          { type: 'telegram', url: 'https://t.me/sample_group' },
+          { type: 'twitter', url: 'https://x.com/sample_project' },
+          { type: 'twitter', url: 'https://x.com/duplicate_ignored' },
+          { type: 'discord', url: 'https://discord.gg.evil.example/fake' },
+          { type: 'tiktok', url: 'https://www.tiktok.com/' },
+        ],
+      },
+    }]));
+    const cache = new TokenImageCache(4663, { fetch, now: () => 0 });
+    await cache.refresh([token]);
+    expect(cache.get(token)).toBe(image);
+    expect(cache.getSocials(token)).toEqual({
+      websites: [{ label: 'Docs', url: 'https://docs.example.org/guide' }],
+      socials: [
+        { type: 'twitter', url: 'https://x.com/sample_project' },
+        { type: 'telegram', url: 'https://t.me/sample_group' },
+      ],
+      headerUrl: header,
+    });
+    // Reading cached socials via lookupSocials makes zero extra fetches.
+    const fromLookup = await cache.lookupSocials(token);
+    expect(fromLookup.socials).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects untrusted social hosts, credentials, custom ports, private hosts, and bare roots', () => {
+    for (const bad of [
+      { type: 'twitter', url: 'http://x.com/demo' },
+      { type: 'twitter', url: 'https://x.com.evil.example/demo' },
+      { type: 'twitter', url: 'https://demo-account' + '@x.com/demo' },
+      { type: 'twitter', url: 'https://x.com:8443/demo' },
+      { type: 'twitter', url: 'https://x.com/' },
+      { type: 'telegram', url: 'https://evil.example/t.me/demo' },
+      { type: 'unknown', url: 'https://x.com/demo' },
+      { type: 'twitter', url: 'javascript:alert(1)' },
+    ]) expect(sanitizeSocial(bad)).toBeNull();
+
+    for (const bad of [
+      { label: 'Site', url: 'http://example.org' },
+      { label: 'Site', url: 'https://localhost/app' },
+      { label: 'Site', url: 'https://192.168.1.1/' },
+      { label: 'Site', url: 'https://app.internal/' },
+      { label: 'Site', url: 'https://demo-account' + '@example.org/' },
+      { label: 'Site', url: 'https://example.org:8443/' },
+      { label: 'Site', url: 'https://example.org/\nfoo' },
+    ]) expect(sanitizeWebsite(bad)).toBeNull();
+
+    expect(sanitizeSocial({ type: 'x', url: 'https://x.com/sample_coin' })).toEqual({ type: 'twitter', url: 'https://x.com/sample_coin' });
+    expect(sanitizeWebsite({ label: '  Docs\tMain  ', url: 'https://docs.example.org/' })).toEqual({ label: 'Docs Main', url: 'https://docs.example.org/' });
+  });
+
+  it('coalesces concurrent on-demand lookups and does nothing on chains without a DexScreener slug', async () => {
+    let release!: (r: Response) => void;
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementationOnce(() => new Promise(r => { release = r; }));
+    const cache = new TokenImageCache(4663, { fetch, now: () => 0 });
+    const a = cache.lookupSocials(token);
+    const b = cache.lookupSocials(token.toUpperCase());
+    release(response([{ chainId: 'robinhood', baseToken: { address: token }, info: { socials: [{ type: 'twitter', url: 'https://x.com/demo_coin' }] } }]));
+    const [ra, rb] = await Promise.all([a, b]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(ra.socials).toEqual([{ type: 'twitter', url: 'https://x.com/demo_coin' }]);
+    expect(rb.socials).toEqual(ra.socials);
+
+    const elysiumFetch = vi.fn();
+    const elysium = new TokenImageCache(99901, { fetch: elysiumFetch });
+    expect(await elysium.lookupSocials(token)).toEqual({ websites: [], socials: [] });
+    expect(elysiumFetch).not.toHaveBeenCalled();
+  });
+
+  it('serves GET /v1/coins/:address/socials with validation, caching header, and rate limiting', async () => {
+    const chain = loadChain('robinhood', new Set());
+    const rpc: Rpc = { request: vi.fn().mockRejectedValue(new Error('no RPC expected')) };
+    const tracker = new Tracker(rpc, chain);
+    const edge = new Edge(tracker, rpc, chain, chain.price(rpc));
+    const lookup = vi.fn().mockResolvedValue({
+      websites: [{ label: 'Website', url: 'https://example.org/' }],
+      socials: [{ type: 'twitter', url: 'https://x.com/demo_coin' }],
+    });
+    const app = buildServer(edge, { tokenSocials: lookup });
+    try {
+      const bad = await app.inject({ method: 'GET', url: '/v1/coins/not-an-address/socials' });
+      expect(bad.statusCode).toBe(400);
+
+      const ok = await app.inject({ method: 'GET', url: `/v1/coins/${token}/socials` });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.headers['cache-control']).toBe('public, max-age=60');
+      expect(ok.json()).toEqual({
+        address: token.toLowerCase(),
+        source: 'dexscreener',
+        websites: [{ label: 'Website', url: 'https://example.org/' }],
+        socials: [{ type: 'twitter', url: 'https://x.com/demo_coin' }],
+      });
+      expect(lookup).toHaveBeenCalledWith(token.toLowerCase());
+    } finally {
+      await app.close();
+    }
   });
 });
