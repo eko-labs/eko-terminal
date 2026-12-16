@@ -41,32 +41,40 @@ const topicAddr = (a: Address) => `0x${a.slice(2).toLowerCase().padStart(64, '0'
 
 /**
  * Bounded eth_getLogs over an arbitrary block range with automatic span halving on range/result limits.
- * Stops cleanly once `maxLogs` is reached so discovery never exhausts memory or stalls an HTTP request.
+ * Persists any reduced span across sibling chunks and enforces `maxCalls` + `maxLogs` so discovery stays sub-second
+ * and never spams the RPC on ultra-high-volume tokens (>10k logs).
  */
 export async function logsSpan(
   rpc: Rpc,
   filter: { address?: Address | Address[]; topics: (Hex | Hex[] | null)[] },
   from: bigint,
   to: bigint,
-  opts: { maxSpan?: bigint; maxLogs?: number; minSpan?: bigint } = {},
+  opts: { maxSpan?: bigint; maxLogs?: number; minSpan?: bigint; maxCalls?: number; capOnResultLimit?: boolean } = {},
 ): Promise<{ logs: RawLog[]; capped: boolean }> {
   if (to < from) return { logs: [], capped: false };
-  const maxSpan = opts.maxSpan ?? MAX_ADDR_LOG_SPAN;
+  let curMaxSpan = opts.maxSpan ?? MAX_ADDR_LOG_SPAN;
   const maxLogs = opts.maxLogs ?? 20_000;
   const minSpan = opts.minSpan ?? 500n;
+  const maxCalls = opts.maxCalls ?? 12;
   const out: RawLog[] = [];
   let capped = false;
+  let calls = 0;
 
   const fetchRange = async (a: bigint, b: bigint): Promise<void> => {
     if (b < a || capped) return;
-    if (b - a >= maxSpan) {
-      for (let x = a; x <= b && !capped; x += maxSpan) {
-        const y = x + maxSpan - 1n < b ? x + maxSpan - 1n : b;
+    if (calls >= maxCalls) { capped = true; return; }
+    if (b - a + 1n > curMaxSpan) {
+      for (let x = a; x <= b && !capped; ) {
+        const step = curMaxSpan;
+        const y = x + step - 1n < b ? x + step - 1n : b;
         await fetchRange(x, y);
+        x = y + 1n;
       }
       return;
     }
     for (let attempt = 0; ; attempt++) {
+      if (calls >= maxCalls) { capped = true; return; }
+      calls++;
       try {
         const res = await rpc.request({
           method: 'eth_getLogs',
@@ -81,12 +89,18 @@ export async function logsSpan(
         return;
       } catch (error) {
         const msg = String((error as Error).message);
-        if (RATE_LIMITED.test(msg) && attempt < 3) {
-          await new Promise(r => setTimeout(r, 300 * 2 ** attempt));
+        if (RATE_LIMITED.test(msg) && attempt < 2) {
+          await new Promise(r => setTimeout(r, 250 * 2 ** attempt));
           continue;
         }
-        if (SPAN_ERROR.test(msg) && b - a >= minSpan * 2n) {
+        if (opts.capOnResultLimit && /exceeds limit of \d+|more than \d+ results|too many results/i.test(msg)) {
+          capped = true;
+          return;
+        }
+        if (SPAN_ERROR.test(msg) && b - a >= minSpan * 2n && calls < maxCalls) {
           const mid = (a + b) / 2n;
+          const nextSpan = mid - a + 1n;
+          if (nextSpan < curMaxSpan) curMaxSpan = nextSpan;
           await fetchRange(a, mid);
           if (!capped) await fetchRange(mid + 1n, b);
           return;
@@ -270,27 +284,36 @@ export async function discoverRobinhoodCoin(rawAddress: Address, to: bigint, dep
 
   if (supported.length > 0) {
     // Pick the primary pool: most swaps in the last 24h, breaking ties by native-ETH first, then earliest init block.
+    // Query one poolId per eth_getLogs call (single value per topic position keeps Robinhood's 10M-block span limit;
+    // an array in topics[1] drops it to 100k blocks!). Reuse the winning pool's swaps directly during hydration.
     let chosen = supported[0]!;
+    let prefetchedSwaps: { logs: RawLog[]; capped: boolean } | undefined;
     if (supported.length > 1) {
-      const swapCounts = new Map<string, number>();
-      const recentFrom = to > DAY_BLOCKS ? to - DAY_BLOCKS : 0n;
-      try {
-        const res = await logsSpan(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, supported.map(s => s.poolId)] }, recentFrom, to, { maxSpan: 850_000n, maxLogs: 10_000 });
-        for (const s of res.logs) {
-          const id = s.topics[1]?.toLowerCase();
-          if (id) swapCounts.set(id, (swapCounts.get(id) ?? 0) + 1);
-        }
-      } catch { /* fall back to native-ETH + earliest init */ }
-      supported.sort((a, b) => {
-        const ca = swapCounts.get(a.poolId) ?? 0, cb = swapCounts.get(b.poolId) ?? 0;
-        if (cb !== ca) return cb - ca;
+      // Rank native-ETH pools and earliest launches first when capping candidate probes to 6.
+      const ordered = [...supported].sort((a, b) => {
         const na = a.key.currency0 === zeroAddress ? 1 : 0, nb = b.key.currency0 === zeroAddress ? 1 : 0;
         if (nb !== na) return nb - na;
         return a.block - b.block;
       });
-      chosen = supported[0]!;
+      const toProbe = ordered.slice(0, 4);
+      const recentFrom = to > DAY_BLOCKS ? to - DAY_BLOCKS : 0n;
+      const results = await Promise.all(toProbe.map(async s => {
+        const fromBlock = BigInt(s.block) > recentFrom ? BigInt(s.block) : recentFrom;
+        const res = await logsSpan(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, s.poolId] }, fromBlock, to, {
+          maxSpan: MAX_ADDR_LOG_SPAN, maxLogs: MAX_SWAP_LOGS, maxCalls: 4, capOnResultLimit: true,
+        }).catch(() => ({ logs: [] as RawLog[], capped: false }));
+        return { pool: s, res, score: res.capped ? MAX_SWAP_LOGS + 1 : res.logs.length };
+      }));
+      results.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        const na = a.pool.key.currency0 === zeroAddress ? 1 : 0, nb = b.pool.key.currency0 === zeroAddress ? 1 : 0;
+        if (nb !== na) return nb - na;
+        return a.pool.block - b.pool.block;
+      });
+      chosen = results[0]!.pool;
+      if (results[0]!.score > 0 && !results[0]!.res.capped) prefetchedSwaps = results[0]!.res;
     }
-    return hydratePoolCoin(chosen, ponsLogs[0] ?? null, token, to, stamp, deps);
+    return hydratePoolCoin(chosen, ponsLogs[0] ?? null, token, to, stamp, deps, prefetchedSwaps);
   }
 
   // Otherwise, check if it's an ungraduated native-ETH Pons bonding curve coin.
@@ -308,6 +331,7 @@ async function hydratePoolCoin(
   to: bigint,
   stamp: (l: RawLog) => number,
   deps: DiscoverDeps,
+  prefetchedSwaps?: { logs: RawLog[]; capped: boolean },
 ): Promise<CoinState | null> {
   const { rpc, addrs, nowSec, quoteOf, maxTrades, maxFlows } = deps;
   const initTs = stamp(chosen.log);
@@ -385,16 +409,26 @@ async function hydratePoolCoin(
       { target: token, data: encodeFunctionData({ abi: erc20MetaAbi, functionName: 'totalSupply' }) },
       { target: addrs.poolManager, data: encodeFunctionData({ abi: managerAbi, functionName: 'extsload', args: [slot0Slot] }) },
     ]).catch(() => null),
-    logsSpan(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, chosen.poolId] }, swapFrom, to, { maxSpan: 850_000n, maxLogs: MAX_SWAP_LOGS }).catch(() => ({ logs: [] as RawLog[], capped: true })),
-    logsSpan(rpc, { address: token, topics: [TRANSFER_TOPIC] }, transferFrom, to, { maxSpan: 850_000n, maxLogs: isRecent ? MAX_TRANSFER_LOGS : MAX_PARTIAL_TRANSFER_LOGS }).catch(() => ({ logs: [] as RawLog[], capped: true })),
+    prefetchedSwaps
+      ? Promise.resolve(prefetchedSwaps)
+      : logsSpan(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, chosen.poolId] }, swapFrom, to, { maxSpan: MAX_ADDR_LOG_SPAN, maxLogs: MAX_SWAP_LOGS, maxCalls: 4, capOnResultLimit: true }).catch(() => ({ logs: [] as RawLog[], capped: true })),
+    logsSpan(rpc, { address: token, topics: [TRANSFER_TOPIC] }, transferFrom, to, { maxSpan: MAX_ADDR_LOG_SPAN, maxLogs: isRecent ? MAX_TRANSFER_LOGS : MAX_PARTIAL_TRANSFER_LOGS, maxCalls: 4, capOnResultLimit: true }).catch(() => ({ logs: [] as RawLog[], capped: true })),
   ]);
+
+  // If the full 24h swap query exceeded the 10k-log cap (ultra-high-volume pool), grab the latest ~2h window in 1 call.
+  let swaps = swapsRes.logs;
+  if (swapsRes.capped && swaps.length === 0) {
+    const recentSwapsFrom = to > RECENT_TRANSFER_BLOCKS ? to - RECENT_TRANSFER_BLOCKS : swapFrom;
+    const recentS = await logsSpan(rpc, { address: addrs.poolManager, topics: [SWAP_TOPIC, chosen.poolId] }, recentSwapsFrom, to, { maxSpan: RECENT_TRANSFER_BLOCKS, maxLogs: MAX_SWAP_LOGS, maxCalls: 3, capOnResultLimit: true }).catch(() => ({ logs: [] as RawLog[], capped: true }));
+    swaps = recentS.logs;
+  }
 
   let transfers = transfersRes.logs;
   let partialHistory = !isRecent || transfersRes.capped;
-  if (isRecent && transfersRes.capped) {
-    // Full transfer log history exceeded discovery budget: fetch recent window cleanly and mark historyPartial.
+  if (transfersRes.capped && transfers.length === 0) {
+    // Full transfer log history exceeded 10k cap: fetch recent ~2h window in 1 call and mark historyPartial cleanly.
     const fallbackFrom = to > RECENT_TRANSFER_BLOCKS ? to - RECENT_TRANSFER_BLOCKS : 0n;
-    const recentT = await logsSpan(rpc, { address: token, topics: [TRANSFER_TOPIC] }, fallbackFrom, to, { maxSpan: RECENT_TRANSFER_BLOCKS, maxLogs: MAX_PARTIAL_TRANSFER_LOGS }).catch(() => ({ logs: [] as RawLog[], capped: true }));
+    const recentT = await logsSpan(rpc, { address: token, topics: [TRANSFER_TOPIC] }, fallbackFrom, to, { maxSpan: RECENT_TRANSFER_BLOCKS, maxLogs: MAX_PARTIAL_TRANSFER_LOGS, maxCalls: 2, capOnResultLimit: true }).catch(() => ({ logs: [] as RawLog[], capped: true }));
     transfers = recentT.logs;
     partialHistory = true;
   }
@@ -447,7 +481,7 @@ async function hydratePoolCoin(
   // Apply swaps in chain order.
   const quoted = coin.quote !== zeroAddress;
   const quoteEthPer = quoted ? quoteOf(coin.quote)?.ethPer ?? null : null;
-  for (const log of [...swapsRes.logs].sort(order)) {
+  for (const log of [...swaps].sort(order)) {
     try {
       const { args } = decodeEventLog({ abi: swapAbi, topics: log.topics as [Hex, ...Hex[]], data: log.data });
       const block = Number(BigInt(log.blockNumber));
@@ -530,6 +564,7 @@ export interface ActivePonsCurve {
   token: Address;
   realQuoteReserve: bigint;
   sellableTokens: bigint;
+  launchedAt: number;
 }
 
 /**
@@ -544,7 +579,7 @@ export async function findActivePonsCurves(
   minReserveWei = 15n * 10n ** 16n, // 0.15 ETH (~3.6% of 4.2 ETH curve)
 ): Promise<ActivePonsCurve[]> {
   const from = to > CURVE_SCAN_BLOCKS ? to - CURVE_SCAN_BLOCKS : 0n;
-  const buys = await logsSpan(rpc, { topics: [CURVE_BUY_TOPIC] }, from, to, { maxSpan: CURVE_SCAN_BLOCKS, maxLogs: 5_000 }).catch(() => ({ logs: [] as RawLog[], capped: false }));
+  const buys = await logsSpan(rpc, { topics: [CURVE_BUY_TOPIC] }, from, to, { maxSpan: CURVE_SCAN_BLOCKS, maxLogs: 5_000, maxCalls: 2, capOnResultLimit: true }).catch(() => ({ logs: [] as RawLog[], capped: false }));
   const counts = new Map<string, number>();
   for (const log of buys.logs) {
     const c = log.address.toLowerCase();
@@ -561,30 +596,32 @@ export async function findActivePonsCurves(
     { target: curve, data: encodeFunctionData({ abi: ponsCurveReadAbi, functionName: 'realQuoteReserve' }) },
     { target: curve, data: encodeFunctionData({ abi: ponsCurveReadAbi, functionName: 'sellableTokens' }) },
     { target: curve, data: encodeFunctionData({ abi: ponsCurveReadAbi, functionName: 'graduated' }) },
+    { target: curve, data: encodeFunctionData({ abi: ponsCurveReadAbi, functionName: 'launchedAt' }) },
   ]);
   const read = await readMulticall(rpc, addrs.multicall3, calls).catch(() => null);
   if (!read) return [];
 
   const out: ActivePonsCurve[] = [];
   for (let i = 0; i < curves.length; i++) {
-    const base = i * 6;
+    const base = i * 7;
     const token = read(base, d => decodeFunctionResult({ abi: ponsCurveReadAbi, functionName: 'token', data: d }));
     const factory = read(base + 1, d => decodeFunctionResult({ abi: ponsCurveReadAbi, functionName: 'factory', data: d }));
     const pairToken = read(base + 2, d => decodeFunctionResult({ abi: ponsCurveReadAbi, functionName: 'pairToken', data: d }));
     const rq = read(base + 3, d => decodeFunctionResult({ abi: ponsCurveReadAbi, functionName: 'realQuoteReserve', data: d }));
     const st = read(base + 4, d => decodeFunctionResult({ abi: ponsCurveReadAbi, functionName: 'sellableTokens', data: d }));
     const grad = read(base + 5, d => decodeFunctionResult({ abi: ponsCurveReadAbi, functionName: 'graduated', data: d }));
+    const launchedAt = read(base + 6, d => Number(decodeFunctionResult({ abi: ponsCurveReadAbi, functionName: 'launchedAt', data: d }))) ?? 0;
     if (!token || !factory || !same(factory, addrs.factory) || pairToken !== zeroAddress || grad !== false || rq === null || st === null) continue;
     if (known.token(token)) continue;
     if (rq < minReserveWei) continue;
-    out.push({ curve: curves[i]!, token, realQuoteReserve: rq, sellableTokens: st });
+    out.push({ curve: curves[i]!, token, realQuoteReserve: rq, sellableTokens: st, launchedAt });
   }
-  return out.sort((a, b) => (b.realQuoteReserve > a.realQuoteReserve ? 1 : b.realQuoteReserve < a.realQuoteReserve ? -1 : 0)).slice(0, 12);
+  return out.sort((a, b) => (b.realQuoteReserve > a.realQuoteReserve ? 1 : b.realQuoteReserve < a.realQuoteReserve ? -1 : 0)).slice(0, 6);
 }
 
 const HOT_POOL_BLOCKS = 9_000n; // ~15 minutes on Robinhood Chain
 const HOT_POOL_MIN_SWAPS = 10;
-const HOT_POOLS_PER_ROUND = 12;
+const HOT_POOLS_PER_ROUND = 8;
 
 /**
  * Background discovery for both (a) the busiest untracked Uniswap v4 pools trading in the last 15 minutes
@@ -673,12 +710,19 @@ export async function discoverActiveRobinhood(
       if (known.token(tk) || seenTokens.has(tk)) continue;
       try {
         const from12d = to > MAX_ADDR_LOG_SPAN ? to - MAX_ADDR_LOG_SPAN : 0n;
-        let launchLogs = (await logsSpan(rpc, { address: addrs.factory, topics: [TOKEN_LAUNCHED_TOPIC, topicAddr(c.token)] }, from12d, to, { maxLogs: 3 })).logs;
+        let launchLogs = (await logsSpan(rpc, { address: addrs.factory, topics: [TOKEN_LAUNCHED_TOPIC, topicAddr(c.token)] }, from12d, to, { maxLogs: 3, maxCalls: 2 })).logs;
+        if (!launchLogs.length && c.launchedAt > 0 && c.launchedAt < headTs) {
+          const ageSec = Math.max(0, headTs - c.launchedAt);
+          const est = to > BigInt(Math.round(ageSec / blockTimeSec)) ? to - BigInt(Math.round(ageSec / blockTimeSec)) : 0n;
+          const lo = est > 4_500_000n ? est - 4_500_000n : 0n;
+          const hi = est + 4_500_000n < to ? est + 4_500_000n : to;
+          launchLogs = (await logsSpan(rpc, { address: addrs.factory, topics: [TOKEN_LAUNCHED_TOPIC, topicAddr(c.token)] }, lo, hi, { maxLogs: 3, maxCalls: 2 })).logs;
+        }
         if (!launchLogs.length) {
           const deployed = await deps.deployBlockFn(archiveRpc, c.token, to).catch(() => null);
           if (deployed !== null) {
             const hi = deployed + 2_000n < to ? deployed + 2_000n : to;
-            launchLogs = (await logsSpan(rpc, { address: addrs.factory, topics: [TOKEN_LAUNCHED_TOPIC, topicAddr(c.token)] }, deployed, hi, { maxLogs: 3 })).logs;
+            launchLogs = (await logsSpan(rpc, { address: addrs.factory, topics: [TOKEN_LAUNCHED_TOPIC, topicAddr(c.token)] }, deployed, hi, { maxLogs: 3, maxCalls: 2 })).logs;
           }
         }
         if (!launchLogs[0]) continue;

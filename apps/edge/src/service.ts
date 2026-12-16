@@ -290,7 +290,7 @@ export class Edge {
    * Look up a coin in live memory, or discover it on-chain on demand when the chain adapter supports discovery.
    * Coalesces concurrent requests per address, negative-caches misses for 5 min, and enforces a global outbound budget.
    */
-  async resolveCoin(address: string, waitMs = 10_000): Promise<CoinState | undefined> {
+  async resolveCoin(address: string, waitMs = 15_000): Promise<CoinState | undefined> {
     if (!isAddress(address, { strict: false })) return undefined;
     const existing = this.tracker.coin(address);
     if (existing) return existing;

@@ -35,6 +35,7 @@ const curveAbi = parseAbi([
   'function realQuoteReserve() view returns (uint256)',
   'function sellableTokens() view returns (uint256)',
   'function graduated() view returns (bool)',
+  'function launchedAt() view returns (uint256)',
 ]);
 
 function makeInitLog(key: V4PoolKey, block: number, ts: number, tick = -180_000, tx = 1): RawLog {
@@ -151,7 +152,7 @@ describe('on-demand CA discovery and Edge.resolveCoin', () => {
           const f = (params as [{ address?: string; topics?: (string | string[] | null)[] }])[0]!;
           const t0 = f.topics?.[0];
           if (t0 === INITIALIZE_TOPIC && f.topics?.[3]?.toString().endsWith(token.slice(2).toLowerCase())) return [quietInit, busyInit];
-          if (t0 === SWAP_TOPIC) return swaps;
+          if (t0 === SWAP_TOPIC) return f.topics?.[1]?.toString().toLowerCase() === busyId ? swaps : [];
           return [];
         }
         if (method === 'eth_call') return multicallReply;
@@ -254,6 +255,7 @@ describe('active Pons bonding curves and About to graduate column', () => {
         { success: true, returnData: encodeFunctionResult({ abi: curveAbi, functionName: 'realQuoteReserve', result: 18n * 10n ** 17n }) },
         { success: true, returnData: encodeFunctionResult({ abi: curveAbi, functionName: 'sellableTokens', result: 4n * 10n ** 26n }) },
         { success: true, returnData: encodeFunctionResult({ abi: curveAbi, functionName: 'graduated', result: false }) },
+        { success: true, returnData: encodeFunctionResult({ abi: curveAbi, functionName: 'launchedAt', result: BigInt(oldTs) }) },
       ],
     });
     const curveRpc: Rpc = {
