@@ -1,4 +1,6 @@
 import { RateNotice } from './components/RateNotice';
+import { RecentCoinsBar } from './components/RecentCoinsBar';
+import { GlobalPasteScan } from './components/GlobalPasteScan';
 import { Suspense, lazy, useEffect, useRef } from 'react';
 import { useWalletState } from './lib/walletState';
 import { z } from 'zod';
@@ -120,7 +122,7 @@ export function App({ walletEnabled = false, pageNeedsWallet = false }: { wallet
   </> : <NotFound />;
   };
   const page = <ViewChain>{renderPage}</ViewChain>;
-  return <RealtimeContext.Provider value={sharedRealtime}><WatchRuntime owner={MOCKS ? 'demo-account' : signedIn ? account!.walletAddress : null} /><AlertsDrawer /><div className="eko-shell" data-style="desk" data-density={density}><SkipLink /><Header /><div className="shell-frame"><Sidebar /><MobileBar /><main className="shell-main" id="main" tabIndex={-1}><RateNotice />
+  return <RealtimeContext.Provider value={sharedRealtime}><WatchRuntime owner={MOCKS ? 'demo-account' : signedIn ? account!.walletAddress : null} /><GlobalPasteScan /><AlertsDrawer /><div className="eko-shell" data-style="desk" data-density={density}><SkipLink /><Header /><div className="shell-frame"><Sidebar /><MobileBar /><main className="shell-main" id="main" tabIndex={-1}><RateNotice /><RecentCoinsBar />
     {mismatch && <div className="shell-error" role="alert" data-testid="deployment-error">{mismatch}</div>}
     {error && <div className="shell-error" role="status">{C.configError} <button className="btn" onClick={() => void loadConfig()}>{C.retry}</button></div>}
     <TradeProvider>

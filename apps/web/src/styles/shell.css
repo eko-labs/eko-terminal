@@ -46,7 +46,7 @@ html,body,#root{height:auto;min-height:100%;overflow:visible}body{overflow:auto;
 .shell-sheet .scanbox{flex-wrap:wrap}.shell-sheet .scanbox input{flex:1 1 0;width:auto}
 .shell-sheet .scanbox-results{position:static;flex-basis:100%;margin:6px -8px -9px;border-width:1px 0 0;border-radius:0 0 var(--r2) var(--r2);box-shadow:none}
 .shell-sheet .scanbox-results ul{max-height:none}
-.scanbox .scanbox-results button:hover,.scanbox .scanbox-results button:focus-visible{background:var(--btn-hover)}
+.scanbox .scanbox-results button:hover,.scanbox .scanbox-results button:focus-visible,.scanbox .scanbox-results button.active{background:var(--btn-hover)}
 .scanbox-sym{grid-area:sym;font:600 13px var(--mono)}
 .scanbox-name{grid-area:name;max-width:100%;font-size:12px;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .scanbox-results button>:nth-child(3){grid-area:verdict}
@@ -200,3 +200,27 @@ html,body,#root{height:auto;min-height:100%;overflow:visible}body{overflow:auto;
 /* A control in the top bar (placeSlots HeaderSlots) takes the plan chip's room on narrow phones; the plan stays in More. */
 .hdr-slots{display:contents}
 @media(max-width:560px){.mbar:has(.hdr-slots>*) .mbar-r .trial{display:none}}
+
+/* Recently viewed coins quick-switch strip: hidden until the trader opens a coin; single quiet row. */
+.recent-bar{display:flex;align-items:center;gap:8px;padding:7px 32px;border-bottom:1px solid var(--rule);background:var(--side);font:500 11.5px/1 var(--mono)}
+.recent-label{flex:none;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.recent-list{display:flex;align-items:center;gap:6px;margin:0;padding:0;list-style:none;overflow-x:auto;scrollbar-width:none;min-width:0;flex:1 1 auto}
+.recent-list::-webkit-scrollbar{display:none}
+.recent-pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border:1px solid var(--rule2);border-radius:var(--r1);background:var(--panel);color:var(--ink2);text-decoration:none;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
+.recent-pill:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--rule2));color:var(--ink);background:var(--raise)}
+.recent-pill.active{border-color:color-mix(in srgb,var(--accent) 65%,transparent);background:var(--btn-sel);color:var(--lit)}
+.recent-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--faint)}
+.recent-dot.v-clear{background:var(--accent)}
+.recent-dot.v-monitor{background:var(--monitor)}
+.recent-dot.v-danger{background:var(--danger)}
+.recent-clear{flex:none;min-height:24px;padding:0 6px;border:0;background:none;color:var(--faint);font:500 11px/1 var(--sans);cursor:pointer}
+.recent-clear:hover{color:var(--ink2)}
+@media(max-width:899px){.recent-bar{padding:7px 16px}}
+
+/* Sidebar Alerts + compact Danger sound toggle; drawer inline actions. */
+.side-alerts-row{display:flex;align-items:stretch;gap:6px}
+.side-alerts-row>.btn:first-child{flex:1 1 auto;justify-content:center}
+.sound-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.sound-btn.on{border-color:color-mix(in srgb,var(--accent) 55%,var(--btn-edge));color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--raise))}
+.sound-btn-compact{flex:none;width:36px;padding:0}
+.watch-inline-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

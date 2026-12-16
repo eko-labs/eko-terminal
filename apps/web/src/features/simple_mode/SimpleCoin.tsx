@@ -19,6 +19,8 @@ import { serverNow } from '../../lib/clock';
 import { coinElsewhere } from '../../lib/coinLinks';
 import { CoinSocials } from '../../components/CoinSocials';
 import { knownCoinIdentity } from '../../lib/coinIdentity';
+import { useRecentCoins } from '../../lib/recentCoins';
+import { maybePlayDangerChime } from '../../lib/alertSound';
 import { formatCoinPrice } from '../../lib/format';
 import { Link } from '../../lib/Link';
 import { navigate } from '../../lib/router';
@@ -75,6 +77,14 @@ function SimpleCoinPage({ address }: { address: string }) {
   const waiting = !card && !verdict && !data.error;
   // A coin that turns Don't buy while it is open: a short coral fall beside the plate, once (never on the first load).
   const [fell, settled] = useTurnedTo(verdict ? answer.kind : undefined, 'dont');
+  useEffect(() => { if (fell) maybePlayDangerChime(address); }, [fell, address]);
+  const recentSym = identity?.symbol.text ?? row?.symbol.text ?? '';
+  const recentName = identity?.name.text ?? row?.name.text;
+  const recentVerdict = verdict?.level ?? row?.verdict ?? 'pending';
+  useEffect(() => {
+    if (!recentSym && recentVerdict === 'pending') return;
+    useRecentCoins.getState().record({ address, symbol: recentSym, name: recentName, verdict: recentVerdict });
+  }, [address, recentSym, recentName, recentVerdict]);
   const px = row?.priceUnavailable ? undefined : bars.at(-1)?.c ?? row?.priceUsd;
   const symbol = identity ? inertText(identity.symbol.text) : undefined;
   const head = headerStats(card, row, flows, px, formatCoinPrice), chips = changeChips(row, bars);
@@ -190,7 +200,7 @@ function SimpleCoinPage({ address }: { address: string }) {
         </div>
         <div className="sv-tr-right">
         <div className="sv-tr-trade" data-walk="buy">
-          {dont ? <DontBuy symbol={symbol} panel={<TradeBox address={address} px={px} row={row} guard={guardData.assessment ?? verdict?.guardV2} stale={stale} symbol={symbol} antiSnipeEndsAt={antiSnipeEndsAt} />} />
+          {dont ? <DontBuy symbol={symbol} renderPanel={(sideRequest) => <TradeBox address={address} px={px} row={row} guard={guardData.assessment ?? verdict?.guardV2} stale={stale} symbol={symbol} antiSnipeEndsAt={antiSnipeEndsAt} sideRequest={sideRequest} />} />
             : <TradeBox address={address} px={px} row={row} guard={guardData.assessment ?? verdict?.guardV2} stale={stale} symbol={symbol} antiSnipeEndsAt={antiSnipeEndsAt} />}
         </div>
         <FlowCard flows={flows} />
@@ -241,23 +251,27 @@ function StripFact({ fact }: { fact: Glance }) {
   </li>;
 }
 
-function TradeBox({ address, px, row, guard, stale, symbol, antiSnipeEndsAt }: { address: string; px: number | undefined; row: RadarRow | null; guard: Parameters<typeof TradePanel>[0]['guard']; stale: boolean; symbol: string | undefined; antiSnipeEndsAt: number | undefined }) {
+function TradeBox({ address, px, row, guard, stale, symbol, antiSnipeEndsAt, sideRequest }: { address: string; px: number | undefined; row: RadarRow | null; guard: Parameters<typeof TradePanel>[0]['guard']; stale: boolean; symbol: string | undefined; antiSnipeEndsAt: number | undefined; sideRequest?: { side: 'buy' | 'sell'; at: number } }) {
   return <section className="sv-box sv-trade-box" aria-label="Trade this coin">
     <div className="sv-box-head"><h2 className="sv-box-title">Trade</h2><span className="sv-box-sub">Your wallet signs · EKO never holds funds</span></div>
     <TradePanel coin={address} priceUsd={px} priceUnavailable={row?.priceUnavailable} priceFormat={formatCoinPrice} guard={guard} stale={stale}
-      {...(antiSnipeEndsAt !== undefined ? { antiSnipeEndsAt } : {})} {...(symbol ? { symbol } : {})} />
+      {...(antiSnipeEndsAt !== undefined ? { antiSnipeEndsAt } : {})} {...(symbol ? { symbol } : {})} {...(sideRequest ? { sideRequest } : {})} />
   </section>;
 }
 
-/** On a coin EKO says not to buy: a safer coin first, and the trade panel only after a plain warning. */
-function DontBuy({ symbol, panel }: { symbol: string | undefined; panel: ReactNode }) {
-  const [anyway, setAnyway] = useState<'no' | 'asked' | 'yes'>('no');
-  if (anyway === 'yes') return <>{panel}</>;
+/** On a coin EKO says not to buy: a safer coin first, a 1-tap Sell escape for existing holders, and Buy only after warning. */
+function DontBuy({ symbol, renderPanel }: { symbol: string | undefined; renderPanel: (sideRequest?: { side: 'buy' | 'sell'; at: number }) => ReactNode }) {
+  const [anyway, setAnyway] = useState<'no' | 'asked' | 'yes' | 'sell'>('no');
+  if (anyway === 'yes') return <>{renderPanel()}</>;
+  if (anyway === 'sell') return <>{renderPanel({ side: 'sell', at: 1 })}</>;
   return <section className="sv-box sv-dont-box" aria-label="EKO says steer clear">
     <div className="sv-box-head"><h2 className="sv-box-title">EKO says don&apos;t buy</h2></div>
     <p>Most people who buy coins like {symbol ? `$${symbol}` : 'this one'} lose money. EKO can show you coins that look safer.</p>
     <button type="button" className="sv-btn sv-btn-big" onClick={() => { useSimple.getState().setOnlyOk(true); navigate('/radar'); }}>Find a safer coin</button>
-    {anyway === 'no' && <button type="button" className="sv-btn-link" onClick={() => setAnyway('asked')}>Buy anyway</button>}
+    {anyway === 'no' && <div className="sv-dont-links">
+      <button type="button" className="sv-btn-link" onClick={() => setAnyway('sell')}>Already hold it? Open Sell</button>
+      <button type="button" className="sv-btn-link" onClick={() => setAnyway('asked')}>Buy anyway</button>
+    </div>}
     {anyway === 'asked' && <div className="sv-warn" role="alert">
       <p><b>EKO thinks this coin is a trap.</b> People who buy coins like this often lose all of it. Only buy with money you can lose.</p>
       <div className="sv-warn-actions"><button type="button" className="sv-btn sv-btn-quiet" onClick={() => setAnyway('yes')}>I understand, show the trade panel</button><button type="button" className="sv-btn-link" onClick={() => setAnyway('no')}>Never mind</button></div>

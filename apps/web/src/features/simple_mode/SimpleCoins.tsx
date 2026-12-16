@@ -14,8 +14,9 @@ import { useRealtime } from '../../lib/RealtimeContext';
 import { Decode, Roll } from '../../pages/terminal/radarMotion';
 import { RadarResponseSchema, applyRadarEvents, hotMetrics, hottest, usd, type HotWindow } from '../../pages/terminal/radarModel';
 import { useSimple } from './choice';
+import { useHideDanger } from '../../store/hideDanger';
 import { LENSES, SORTS, isSort, matches, sortRows, trenchTags } from './trench';
-import { answerOf, dollars, moveText, type Answer } from './model';
+import { answerOf, dollars, moveText, simpleRowWhy, type Answer } from './model';
 import { AnswerChip, CoinSearch, Ticker } from './parts';
 import { LIST_FINISH, LIST_WALK, Walkthrough } from './Walkthrough';
 import '../../pages/terminal/radar.css';
@@ -66,6 +67,7 @@ export default function SimpleCoins() {
   const rt = useRealtime();
   const [rows, setRows] = useState<RadarRow[]>([]), [loading, setLoading] = useState(true), [error, setError] = useState(false);
   const onlyOk = useSimple(s => s.onlyOk), setOnlyOk = useSimple(s => s.setOnlyOk);
+  const hideDanger = useHideDanger(s => s.hideDanger), setHideDanger = useHideDanger(s => s.setHideDanger);
   const lens = useSimple(s => s.lens), setLens = useSimple(s => s.setLens), sort = useSimple(s => s.sort), setSort = useSimple(s => s.setSort);
   const lensDef = LENSES.find(l => l.id === lens) ?? LENSES[0]!;
   // Features' figures in each row (placeSlots.tsx coinRow), each also a sort, highest first.
@@ -85,7 +87,7 @@ export default function SimpleCoins() {
   const answers = rows.map(r => ({ row: r, answer: answerFor(r) }));
   const inLens = rows.filter(r => matches(r, lens));
   const shown = (byPlace ? sortByPlace(sortRows(inLens, 'hot'), byPlace.value) : sortRows(inLens, sort)).map(r => answers.find(a => a.row === r)!)
-    .filter(a => !onlyOk || a.answer.kind === 'ok');
+    .filter(a => (!onlyOk || a.answer.kind === 'ok') && (!hideDanger || a.answer.kind !== 'dont'));
   const counts = { ok: 0, careful: 0, dont: 0, checking: 0 };
   for (const a of answers) counts[a.answer.kind]++;
   // The walkthrough's first stop: a box over the top three rows (the whole list is taller than a screen).
@@ -108,11 +110,18 @@ export default function SimpleCoins() {
     <Busy rows={rows} loading={loading && !rows.length} />
     <section aria-labelledby="sv-all-h">
       <div className="sec-head"><h2 id="sv-all-h">All coins</h2>
-        <div className="end"><label className="sv-toggle">
-          <input type="checkbox" role="switch" checked={onlyOk} onChange={e => setOnlyOk(e.target.checked)} />
-          <span className="sv-toggle-track" aria-hidden="true"><i /></span>
-          <span>Only coins that look OK</span>
-        </label></div>
+        <div className="end sv-toggles">
+          <label className="sv-toggle">
+            <input type="checkbox" role="switch" checked={hideDanger} onChange={e => setHideDanger(e.target.checked)} />
+            <span className="sv-toggle-track sv-toggle-danger" aria-hidden="true"><i /></span>
+            <span>Hide Don&apos;t buy</span>
+          </label>
+          <label className="sv-toggle">
+            <input type="checkbox" role="switch" checked={onlyOk} onChange={e => setOnlyOk(e.target.checked)} />
+            <span className="sv-toggle-track" aria-hidden="true"><i /></span>
+            <span>Only coins that look OK</span>
+          </label>
+        </div>
       </div>
       {/* Quick filters in trench words, each explained in one plain line under the row. */}
       <div className="sv-lens-bar">
@@ -135,6 +144,7 @@ export default function SimpleCoins() {
             {loading && !rows.length && Array.from({ length: 6 }, (_, i) => <li key={i} className="sv-row sv-row-wait" aria-hidden="true"><span className="skel" /></li>)}
             {shown.map(({ row, answer }, i) => {
               const change = changeOf(row);
+              const why = answer.kind === 'careful' || answer.kind === 'dont' ? simpleRowWhy(row) : null;
               return <li key={row.address}>
                 <Link to={`/coin/${row.address}`} className={`sv-row sv-row-${answer.kind} h-${heatOf(row)} ${markClass(marking(row))}`}>
                   <span className="sv-row-id"><span className="sv-row-top"><b><Ticker symbol={row.symbol} address={row.address} /></b><HeatTag heat={displayHeat(row)} />{trenchTags(row).map(t => <span key={t} className="tag sv-tag">{t}</span>)}</span><span className="sv-row-name"><UntrustedText value={row.name} /><span className="sv-ca num" title={row.address}>{shortCa(row.address)}</span></span></span>
@@ -144,12 +154,12 @@ export default function SimpleCoins() {
                     : row.priceUnavailable ? '' : <Roll value={formatCoinPrice(row.priceUsd)} />}</span>
                   <span className={`sv-row-move${change !== null && change > 0 ? ' up' : ''}`}>{change === null ? '' : moveText(change, '')}</span>
                   {places.map(p => { const Cell = p.cell; return <span key={p.id} className="sv-row-place num"><Suspense fallback={null}><Cell row={row} /></Suspense></span>; })}
-                  <span className="sv-row-answer"><AnswerChip answer={answer} size="md" walk={i === 0 ? 'answer' : undefined} /></span>
+                  <span className="sv-row-answer"><AnswerChip answer={answer} size="md" walk={i === 0 ? 'answer' : undefined} />{why && <span className={`sv-row-why${answer.kind === 'dont' ? ' bad' : ''}`} title={why}>{why}</span>}</span>
                 </Link>
               </li>;
             })}
-            {!loading && !shown.length && <li className="sv-empty">{lens !== 'all' && rows.length ? `No coins are ${lensDef.label === 'Buyers winning' ? 'seeing more buyers than sellers' : `“${lensDef.label}”`}${onlyOk ? ' and look OK' : ''} right now. EKO keeps checking: look again soon.`
-              : onlyOk ? 'No coin looks OK right now. EKO keeps checking: look again soon.' : 'No coins yet. EKO adds them as they launch.'}</li>}
+            {!loading && !shown.length && <li className="sv-empty">{lens !== 'all' && rows.length ? `No coins are ${lensDef.label === 'Buyers winning' ? 'seeing more buyers than sellers' : `“${lensDef.label}”`}${onlyOk ? ' and look OK' : hideDanger ? ' without red flags' : ''} right now. EKO keeps checking: look again soon.`
+              : onlyOk ? 'No coin looks OK right now. EKO keeps checking: look again soon.' : hideDanger ? 'Every coin listed right now is flagged Don’t buy. EKO keeps checking: look again soon.' : 'No coins yet. EKO adds them as they launch.'}</li>}
           </ol>
         </div>}
     </section>

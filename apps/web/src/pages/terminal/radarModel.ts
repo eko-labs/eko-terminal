@@ -97,6 +97,7 @@ export interface RadarExtraFilters {
   mcap?: 'any' | 'under50k' | '10k_250k' | 'over250k';
   minRealHolders?: 0 | 25 | 100;
   cleanHolders?: boolean;
+  hideDanger?: boolean;
 }
 const isTradeable = (c: RadarRow) =>
   c.verdict !== 'danger' &&
@@ -115,6 +116,7 @@ const matchesMcap = (c: RadarRow, mcap?: RadarExtraFilters['mcap']) => {
 };
 export const filterRows = (rows: readonly RadarRow[], show: string, stage: string, hideRefused = false, mode: RiskMode = 'balanced', extra?: RadarExtraFilters) => rows.filter((c) =>
   !(hideRefused && refused(c, mode)) &&
+  !(extra?.hideDanger && show !== 'Danger' && c.verdict === 'danger') &&
   (show === 'All' || (show === 'Tradeable' ? isTradeable(c) : show === 'Hot' ? displayHeat(c) === 'hot' : show === 'Smart buyers' ? (c.smartBuyers ?? 0) > 0 : show === NO_FLAGS ? c.verdict === 'clear' && !isLifeless(noMatchLabel(c)) : c.verdict === show.toLowerCase())) &&
   // Curve and Migrated are a Pons coin's two stages; a coin that launched in a Uniswap pool has neither.
   (stage === 'All' || (stage === 'Uniswap' ? c.launchpad !== 'pons' : c.launchpad === 'pons' && c.stage === (stage === 'Curve' ? 'curve' : 'graduated'))) &&
@@ -139,6 +141,14 @@ export const PLAYBOOK_NAMES: Readonly<Record<string, string>> = PLAYBOOK_LABELS;
 export function playbookName(id: string, level?: string): string {
   if (id === 'malicious_hook' && level === 'monitor') return 'Unreviewed hook';
   return PLAYBOOK_NAMES[id] ?? id;
+}
+/** Single plain-English reason for a non-clear Radar row, shown directly on the row without clicking in. */
+export function rowWhy(c: Pick<RadarRow, 'verdict' | 'verdictPending' | 'topPlaybook' | 'sellCheck' | 'exitCost1kPct' | 'unavailable'>): string | null {
+  if (c.verdictPending || c.verdict === 'pending' || c.verdict === 'clear') return null;
+  if (c.sellCheck?.status === 'refused') return 'Sell fails';
+  if (c.topPlaybook) return playbookName(c.topPlaybook, c.verdict);
+  if (!c.unavailable?.includes('exitCost') && c.exitCost1kPct >= 50) return 'High exit cost';
+  return c.verdict === 'danger' ? 'High-risk flags' : 'Warning flags';
 }
 export const pct = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
 export const usd = (v: number) => v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1000 ? `$${Math.round(v / 1000)}K` : `$${Math.round(v).toLocaleString('en-US')}`;

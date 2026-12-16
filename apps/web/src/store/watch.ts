@@ -4,6 +4,7 @@ import { AddressSchema, AlertSchema, AlertSettingsSchema, WatchBodySchema, type 
 import { useApp } from './app';
 import { api, fetchParsed, type ApiOptions } from '../lib/api';
 import { alertLed, alertSummary } from '../lib/alertSummary';
+import { maybePlayDangerChime } from '../lib/alertSound';
 
 const WatchList = z.object({ items: z.array(WatchBodySchema) });
 // TODO(spec): Use task 114's private /alerts cursor envelope until CA-28 freezes a history contract.
@@ -105,6 +106,7 @@ export function createWatchStore(client: WatchClient, notify: (alert: Alert) => 
 export const useWatch = createWatchStore({ parse: fetchParsed, request: api }, (alert) => {
   // The pop-up says what happened: a first-party label for the kind and the coin, then the alert's sentence, made
   // plain and short (lib/alertSummary). The drawer still renders all source text as UntrustedText.
+  if (alert.level === 'danger') maybePlayDangerChime(alert.coin ?? alert.id);
   const led = alertLed(alert.kind);
   useApp.getState().toast({ kind: alert.level === 'danger' ? 'warn' : 'info', ...alertSummary(alert), ...(led ? { led } : {}), action: { label: 'View alerts', run: () => window.dispatchEvent(new Event('eko:open-alerts')) } });
 });

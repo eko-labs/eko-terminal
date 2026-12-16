@@ -5,6 +5,7 @@ import { UntrustedText } from '../ui';
 import { useWatch } from '../../store/watch';
 import { Link } from '../../lib/Link';
 import { ConnectWatch } from '../WatchButton';
+import { AlertSoundButton } from '../AlertSoundButton';
 import '../../pages/terminal/watch.css';
 export function AlertList({ alerts }: { alerts: Alert[] }) {
   return alerts.length ? <ul className="watch-alerts">{alerts.map(alert => <li key={alert.id}>
@@ -36,7 +37,7 @@ function Drawer({ close }: { close: () => void }) {
     try { localStorage.setItem(CLEARED_KEY, JSON.stringify(next)); } catch { /* storage unavailable: cleared for this visit */ }
   };
   useDialog(ref, { onEscape: close });
-  return <div className="watch-overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}><div ref={ref} className="watch-drawer" role="dialog" aria-modal="true" aria-labelledby="alerts-title" tabIndex={-1}><div className="watch-inline"><h2 id="alerts-title">Alerts</h2>{owner && shown.length > 0 && <button className="btn" onClick={clearAll}>Clear all</button>}<button className="btn" data-autofocus onClick={close}>Close alerts</button></div>{!owner ? <ConnectWatch /> : <>{error && <p role="alert">{error} <button className="btn" onClick={() => void useWatch.getState().resyncAlerts().catch(() => {})}>Retry alerts</button></p>}{shown.length || !alerts.length ? <AlertList alerts={shown} /> : <p className="empty">All caught up. New alerts will show here.</p>}<Link to="/watch" onClick={close}>Manage watches and notifications</Link></>}</div></div>;
+  return <div className="watch-overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}><div ref={ref} className="watch-drawer" role="dialog" aria-modal="true" aria-labelledby="alerts-title" tabIndex={-1}><div className="watch-inline"><h2 id="alerts-title">Alerts</h2><div className="watch-inline-actions"><AlertSoundButton />{owner && shown.length > 0 && <button className="btn" onClick={clearAll}>Clear all</button>}<button className="btn" data-autofocus onClick={close}>Close alerts</button></div></div>{!owner ? <ConnectWatch /> : <>{error && <p role="alert">{error} <button className="btn" onClick={() => void useWatch.getState().resyncAlerts().catch(() => {})}>Retry alerts</button></p>}{shown.length || !alerts.length ? <AlertList alerts={shown} /> : <p className="empty">All caught up. New alerts will show here.</p>}<Link to="/watch" onClick={close}>Manage watches and notifications</Link></>}</div></div>;
 }
 export function AlertsDrawer() {
   const [open, setOpen] = useState(false);

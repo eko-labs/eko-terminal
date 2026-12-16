@@ -6,6 +6,7 @@ import { Link } from '../../lib/Link';
 import { UntrustedText } from '../../components/ui';
 import { ConnectWatch } from '../../components/WatchButton';
 import { NotificationSettings } from '../../components/NotificationSettings';
+import { AlertSoundButton } from '../../components/AlertSoundButton';
 import './watch.css';
 export function WatchGroups({ items, crews, pending, remove }: { items: WatchBody[]; crews: boolean; pending: string[]; remove: (item: WatchBody) => void }) {
   return <div className="watch-groups">{(['coin', 'wallet', ...(crews ? ['crew'] : [])] as WatchBody['kind'][]).map(kind => {
@@ -16,7 +17,7 @@ export function WatchGroups({ items, crews, pending, remove }: { items: WatchBod
 export default function Watch() {
   const owner = useWatch(s => s.owner), items = useWatch(s => s.items), error = useWatch(s => s.error), loading = useWatch(s => s.loading), pending = useWatch(s => s.pending), crews = useShell(s => !!s.config?.flags.rug_ring_radar);
   const [kind, setKind] = useState<WatchBody['kind']>('coin'), [target, setTarget] = useState(''), [formError, setFormError] = useState<string | null>(null), [adding, setAdding] = useState(false);
-  return <div className="shell-page watch-page"><div className="page-head"><h1>Watchlist</h1><p>Follow coins and wallets, and choose which alerts reach you.</p><button className="btn" onClick={() => window.dispatchEvent(new Event('eko:open-alerts'))}>Open alerts</button></div>{!owner ? <ConnectWatch /> : <>
+  return <div className="shell-page watch-page"><div className="page-head"><h1>Watchlist</h1><p>Follow coins and wallets, and choose which alerts reach you.</p><div className="watch-inline"><button className="btn" onClick={() => window.dispatchEvent(new Event('eko:open-alerts'))}>Open alerts</button><AlertSoundButton /></div></div>{!owner ? <ConnectWatch /> : <>
     <form className="watch-add" aria-label="Add watch" onSubmit={e => {
       e.preventDefault(); setFormError(null); setAdding(true);
       void useWatch.getState().change({ kind, target }, false, crews).then(() => setTarget('')).catch(() => setFormError('Could not add watch. Check the target and try again.')).finally(() => setAdding(false));

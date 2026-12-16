@@ -1,5 +1,7 @@
 import { CoinAvatar } from '../../components/CoinAvatar';
 import { knownCoinIdentity } from '../../lib/coinIdentity';
+import { useRecentCoins } from '../../lib/recentCoins';
+import { maybePlayDangerChime } from '../../lib/alertSound';
 import { BlueChipBadge, BlueChipDetails } from '../../components/BlueChip';
 import { useOnboarding } from '../../store/onboarding';
 import { WatchButton } from '../../components/WatchButton';
@@ -69,6 +71,11 @@ function CoinPage({address}:{address:string}){
  const primaryGuard=guardData.assessment?.mode==='active'?guardData.assessment:verdict?.guardV2?.mode==='active'?verdict.guardV2:undefined;
  const headerGuard=primaryGuard??(!verdict?guardData.assessment??undefined:undefined);
  const [fell, settled]=useTurnedTo(verdict?.level, 'danger');
+ useEffect(()=>{if(fell)maybePlayDangerChime(address);},[fell,address]);
+ const symText=identity?.symbol.text??row?.symbol.text??'';
+ const nameText=identity?.name.text??row?.name.text;
+ const curVerdict=verdict?.level??row?.verdict??'pending';
+ useEffect(()=>{if(!symText&&curVerdict==='pending')return;useRecentCoins.getState().record({address,symbol:symText,name:nameText,verdict:curVerdict});},[address,symText,nameText,curVerdict]);
  useEffect(()=>{const ac=new AbortController();setRowWait(true);void fetchCoinRow(address,ac.signal).then(r=>{setRow(r);setRowWait(false);}).catch(e=>{if((e as Error).name!=='AbortError')setRowWait(false);});if(MOCKS || me?.account.wallet) void fetchParsed('/agents',z.object({agents:z.array(AgentSchema)}),{signal:ac.signal}).then(r=>setAgents(r.agents.filter(a=>a.kind==='onchain'))).catch(()=>undefined);return()=>ac.abort();},[address, me?.account.wallet]);
  // TODO(spec): PublicConfig has no own-token address field. Use an explicit deployment address; never infer it from an untrusted symbol.
  const ownToken=!!import.meta.env.VITE_EKO_TOKEN_ADDRESS&&address.toLowerCase()===String(import.meta.env.VITE_EKO_TOKEN_ADDRESS).toLowerCase();
@@ -157,8 +164,8 @@ function CoinPage({address}:{address:string}){
   <BlueChipDetails value={card?.blueChip} criteria={card?.blueChipCriteria} /><AnalysisPolicyNotice page /></div>
  <aside ref={sheetRef} className={`coin-aside${phone?' coin-sheet':''}${sheet?' expanded':''}`} aria-label="Trade this coin">
   <section className="panel coin-trade"><div className={`panel-head coin-section-head coin-trade-head${phone&&!sheet?' coin-trade-quick':''}`}>{phone&&!sheet
-   // Collapsed on a phone: Buy and Sell are always on screen; either opens the panel on that side.
-   ?<><button type="button" className="btn coin-quick-buy" onClick={()=>{setSideRequest({side:'buy',at:Date.now()});setSheet(true);}}>Buy</button><button type="button" className="btn coin-quick-sell" onClick={()=>{setSideRequest({side:'sell',at:Date.now()});setSheet(true);}}>Sell</button></>
+   // Collapsed on a phone: live verdict + price ride right above Buy and Sell so X-link arrivals see both above the fold.
+   ?<><div className="coin-quick-status"><span className="coin-quick-id"><i className={`coin-quick-dot v-${curVerdict}`} aria-hidden="true"/><b>{curVerdict==='clear'?'Clear':curVerdict==='monitor'?'Monitor':curVerdict==='danger'?'Danger':'Checking'}</b>{symText&&<span className="coin-quick-sym">${symText}</span>}</span><span className="coin-quick-price num">{px!==undefined&&!row?.priceUnavailable?formatCoinPrice(px):'—'}{row&&!row.unavailable?.includes('change')&&<span className={row.change1hPct>0?'up':row.change1hPct<0?'down':''}>{pct(row.change1hPct)}</span>}</span></div><button type="button" className="btn coin-quick-buy" onClick={()=>{setSideRequest({side:'buy',at:Date.now()});setSheet(true);}}>Buy</button><button type="button" className="btn coin-quick-sell" onClick={()=>{setSideRequest({side:'sell',at:Date.now()});setSheet(true);}}>Sell</button></>
    :<><h2>Trade this coin</h2>{phone?<button className="btn btn-sm" aria-expanded={sheet} onClick={()=>setSheet(false)}>Collapse</button>:<span className="coin-trade-meta">Guarded · non-custodial</span>}</>}</div>{stale&&phone&&!sheet&&<p role="status" className="coin-stale">{reconnecting?TRADE_COPY.reconnecting:TRADE_COPY.stale}</p>}<div className="panel-body" hidden={phone&&!sheet} inert={phone&&!sheet}><TradePanel key={address} coin={address} priceUsd={px} priceUnavailable={row?.priceUnavailable} priceFormat={formatCoinPrice} guard={guardData.assessment ?? verdict?.guardV2} stale={stale} visible={!phone||sheet} antiSnipeEndsAt={antiSnipeEndsAt} {...(sideRequest?{sideRequest}:{})} {...(identity?{symbol:inertText(identity.symbol.text)}:{})} /></div></section>
   <section className="panel coin-your-agents"><div className="panel-head coin-section-head"><h3>Your agents</h3><Link to="/mission">Mission Control</Link></div><div className="panel-body"><ul className="mine">{agents.map(a=><li key={a.id}><Link to={`/mission/agents/${a.id}`}>{a.name}</Link><span>{a.status.replaceAll('_',' ')}</span></li>)}</ul>{!agents.length&&<p className="muted">No connected on-chain agents.</p>}<p className="note">Connected agents get this same verdict when they call <span className="addr">preflight</span> before an order.</p></div></section>
  </aside></div></div></AnalysisPolicyScope></CoinDetailScope></CoinSlotScope>;

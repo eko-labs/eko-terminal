@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { z } from 'zod';
-import { CoinSummarySchema, type CoinSummary } from '@eko/shared';
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import type { CoinSummary, Untrusted } from '@eko/shared';
 import { IconAlert, IconCheck, IconEye, IconInfo, IconOct, IconSearch } from '../../components/icons';
 import { LedMatrix, Shimmer, UntrustedText } from '../../components/ui';
 import { fetchParsed } from '../../lib/api';
 import { navigate } from '../../lib/router';
 import { checkingLabel, resolveAddress } from '../../lib/resolveCoin';
+import { CA_REGEX, extractPastedAddress, SearchResponseSchema, useTypeaheadSearch } from '../../lib/quickScan';
 import { answerOf, type Answer, type AnswerKind, type Reason, type Tone } from './model';
 import { Decode } from '../../pages/terminal/radarMotion';
-import type { Untrusted } from '@eko/shared';
 
 /** A coin's ticker; a coin that has no name yet (seconds after launch) shows its short address, never a lone "$". */
 export function Ticker({ symbol, address }: { symbol: Untrusted; address: string }) {
@@ -35,29 +34,40 @@ export function Reasons({ reasons }: { reasons: Reason[] }) {
   return <ul className="sv-reasons">{reasons.map(r => { const Icon = REASON_ICONS[r.tone]; return <li key={r.text} className={`sv-reason sv-reason-${r.tone}`}><Icon size={16} /><span>{r.text}</span></li>; })}</ul>;
 }
 
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-const SearchSchema = z.object({ rows: z.array(CoinSummarySchema) });
+const shortCa = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 /**
  * The big search box, with the header search's rules (components/shell/Shell.tsx ScanBox): a pasted address opens that
- * coin; a name or ticker opens its coin when one matches, lists them when several do (copycats share names), and says
- * so when none does.
+ * coin right away; typing a name or ticker shows matching coins live (copycats share names, so EKO never guesses),
+ * and arrow keys + Enter pick a match.
  */
 export function CoinSearch() {
   const [query, setQuery] = useState(''), [busy, setBusy] = useState(false);
   const [found, setFound] = useState<{ q: string; rows: CoinSummary[] } | null>(null), [failed, setFailed] = useState(false), [checking, setChecking] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(false), [activeIdx, setActiveIdx] = useState(-1);
   const form = useRef<HTMLFormElement>(null);
-  const open = (address: string) => { setQuery(''); setFound(null); navigate(`/coin/${address}`); };
+  const live = useTypeaheadSearch(query, { enabled: !busy && !checking && !found && !dismissed });
+  const visibleRows = found ? found.rows : (live && live.rows.length > 0 ? live.rows : null);
+  const open = useCallback((address: string) => { setQuery(''); setFound(null); setDismissed(false); setActiveIdx(-1); navigate(`/coin/${address}`); }, []);
+  const scanAddress = useCallback(async (addr: string) => {
+    setBusy(true); setFailed(false); setFound(null); setDismissed(true); setChecking(addr);
+    try { await resolveAddress(addr); } finally { setBusy(false); setChecking(null); open(addr); }
+  }, [open]);
+  useEffect(() => { setActiveIdx(-1); }, [query, found]);
   useEffect(() => {
-    if (!found) return;
-    const away = (e: PointerEvent) => { if (!form.current?.contains(e.target as Node)) setFound(null); };
-    window.addEventListener('pointerdown', away); return () => window.removeEventListener('pointerdown', away);
-  }, [found]);
+    if (!found && !visibleRows) return;
+    const away = (e: PointerEvent) => { if (!form.current?.contains(e.target as Node)) { setFound(null); setDismissed(true); } };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setFound(null); setDismissed(true); } };
+    window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc); };
+  }, [found, visibleRows]);
+  const dropdown = found ?? (live && !live.loading && live.rows.length > 0 ? { q: live.q, rows: live.rows } : null);
   return <form ref={form} className="sv-search" role="search" onSubmit={async (e) => {
     e.preventDefault(); const q = query.trim(); if (!q || busy) return;
-    if (ADDRESS.test(q)) { setBusy(true); setFailed(false); setFound(null); setChecking(q); try { await resolveAddress(q); } finally { setBusy(false); setChecking(null); open(q); } return; }
-    setBusy(true); setFailed(false);
+    if (visibleRows && activeIdx >= 0 && visibleRows[activeIdx]) { open(visibleRows[activeIdx]!.address); return; }
+    if (CA_REGEX.test(q)) { await scanAddress(q); return; }
+    setBusy(true); setFailed(false); setDismissed(true);
     try {
-      const { rows } = await fetchParsed(`/search?q=${encodeURIComponent(q)}`, SearchSchema);
+      const { rows } = await fetchParsed(`/search?q=${encodeURIComponent(q)}`, SearchResponseSchema);
       if (rows.length === 1) open(rows[0]!.address); else setFound({ q, rows });
     } catch { setFailed(true); } finally { setBusy(false); }
   }}>
@@ -65,16 +75,31 @@ export function CoinSearch() {
       {checking ? <LedMatrix pattern="sweep" size={22} /> : <IconSearch size={22} />}
       <span className="sr-only">Paste a coin address to check it</span>
       {/* While a pasted address is checked, the box says so in the input's place: nothing around it moves. */}
-      {checking ? <span className="sv-search-checking" role="status"><Shimmer>{checkingLabel(checking)}</Shimmer></span> : <input value={query} onChange={e => { setQuery(e.target.value); setFound(null); setFailed(false); }} placeholder="Paste a coin address to check it" autoComplete="off" spellCheck={false} enterKeyHint="go" />}
+      {checking ? <span className="sv-search-checking" role="status"><Shimmer>{checkingLabel(checking)}</Shimmer></span> : <input value={query}
+        onChange={e => { setQuery(e.target.value); setFound(null); setFailed(false); setDismissed(false); }}
+        onFocus={() => { if (query.trim().length >= 2) setDismissed(false); }}
+        onPaste={e => {
+          const addr = extractPastedAddress(e.clipboardData?.getData('text'));
+          if (!addr || busy) return;
+          e.preventDefault();
+          setQuery(addr);
+          void scanAddress(addr);
+        }}
+        onKeyDown={e => {
+          if (!visibleRows?.length) return;
+          if (e.key === 'ArrowDown') { e.preventDefault(); setActiveIdx(i => (i + 1) % visibleRows.length); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIdx(i => (i <= 0 ? visibleRows.length - 1 : i - 1)); }
+        }}
+        placeholder="Paste a coin address or search a ticker" autoComplete="off" spellCheck={false} enterKeyHint="go" />}
       <button type="submit" className="sv-btn sv-btn-small" disabled={busy || !query.trim()}>{busy && !checking ? 'Checking…' : 'Check'}</button>
     </label>
     {failed && <p className="sv-search-note" role="status">EKO couldn't search just now. Try again in a moment.</p>}
-    {found && <div className="sv-search-found" role="status">{found.rows.length
-      ? <><p className="sv-search-note">{found.rows.length} coins are called “{found.q}”. Copycats use the same names, so pick carefully.</p>
-        <ul>{found.rows.map(r => <li key={r.address}><button type="button" onClick={() => open(r.address)}>
-          <span className="sv-found-id"><b>$<UntrustedText value={r.symbol} /></b><span><UntrustedText value={r.name} /></span></span>
+    {dropdown && <div className="sv-search-found" role="status">{dropdown.rows.length
+      ? <><p className="sv-search-note">{found ? `${dropdown.rows.length} coins are called “${dropdown.q}”. Copycats use the same names, so pick carefully.` : `Matching coins for “${dropdown.q}” — check the address before opening.`}</p>
+        <ul>{dropdown.rows.map((r, i) => <li key={r.address}><button type="button" className={i === activeIdx ? 'active' : undefined} onMouseEnter={() => setActiveIdx(i)} onClick={() => open(r.address)}>
+          <span className="sv-found-id"><b>$<UntrustedText value={r.symbol} /></b><span><UntrustedText value={r.name} /> · <span className="sv-found-ca num">{shortCa(r.address)}</span></span></span>
           <AnswerChip answer={answerOf({ level: r.verdict, pending: r.verdictPending, historyPartial: r.historyPartial, guard: r.guardV2 })} />
         </button></li>)}</ul></>
-      : <p className="sv-search-note">EKO doesn't know a coin called “{found.q}” yet. Paste its address instead.</p>}</div>}
+      : <p className="sv-search-note">EKO doesn't know a coin called “{dropdown.q}” yet. Paste its address instead.</p>}</div>}
   </form>;
 }

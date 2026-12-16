@@ -147,10 +147,10 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
       className={`tp-pnl ${pnl.unrealizedPct >= 0 ? 'tp-pnl-up' : 'tp-pnl-down'}`}
       title={`Unrealized P&L: ${pnl.unrealizedUsd >= 0 ? '+' : '-'}${formatUsdShort(Math.abs(pnl.unrealizedUsd))} vs cost ${formatUsdShort(pnl.costUsd)}`}
     >
-      {pnl.unrealizedPct >= 0 ? '+' : ''}{pnl.unrealizedPct.toFixed(1)}%
+      {pnl.unrealizedUsd >= 0 ? '+' : '-'}{formatUsdShort(Math.abs(pnl.unrealizedUsd))} ({pnl.unrealizedPct >= 0 ? '+' : ''}{pnl.unrealizedPct.toFixed(1)}%)
     </span>
   );
-  const holdLine = held !== null && <span className="tp-hold-line">You hold <b>{shortTokens(held)}{sym}</b>{priceUsd ? <> ≈ {formatUsdShort(held * priceUsd)}</> : null}{pnlBadge}</span>;
+  const holdLine = held !== null && <span className="tp-hold-line">You hold <b>{shortTokens(held)}{sym}</b>{priceUsd ? <> ≈ {formatUsdShort(held * priceUsd)}</> : null}{pnlBadge}{!selling && <button type="button" className="tp-hold-sell" onClick={() => changeSide('sell')}>Sell</button>}</span>;
   const dangerFlagged = q?.guard.decision === 'refuse' || q?.guard.decision === 'warn' || guard?.level === 'high' || (guard as { level?: string } | null | undefined)?.level === 'danger';
   const showEmergencyExit = held !== null && dangerFlagged && input.side === 'buy';
   const decimals = h?.decimals;

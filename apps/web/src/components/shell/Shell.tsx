@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CoinSummarySchema, type CoinSummary } from '@eko/shared';
-import { z } from 'zod';
+import type { CoinSummary } from '@eko/shared';
 import ekoMark from '../../../../landing/src/assets/eko-mark.svg';
 import '../../../../landing/src/header-brand.css';
 import { BUILT_ON, DYOR, NON_AFFILIATION } from '../../copy';
@@ -11,6 +10,7 @@ import { fetchParsed, MOCKS } from '../../lib/api';
 import { Link } from '../../lib/Link';
 import { navigate, usePath } from '../../lib/router';
 import { checkingLabel, resolveAddress } from '../../lib/resolveCoin';
+import { CA_REGEX, extractPastedAddress, SearchResponseSchema, useTypeaheadSearch } from '../../lib/quickScan';
 import { onHeaderBackgroundClick } from '../../lib/mainFocus';
 import { isCurrent, resolveRoute } from '../../routes';
 import { useApp } from '../../store/app';
@@ -27,6 +27,7 @@ import { navGroups, breadcrumbTrail } from './navigation';
 import { TokenCa } from './TokenCa';
 import { McpQuickstartModal } from './McpQuickstartModal';
 import { HeaderSlots } from '../placeSlots';
+import { AlertSoundButton } from '../AlertSoundButton';
 import { navHidden, navLabel, shellHidden, useActiveViews } from '../views';
 import './shell.css';
 
@@ -34,26 +35,34 @@ import './shell.css';
 export function BrandLink({ compact = false }: { compact?: boolean }) {
   return <a href="/" className={`apphdr-brand eko-header-brand${compact ? ' eko-header-brand--compact' : ''}`} aria-label={`${APP_NAME}: back to the site`}><img src={ekoMark} alt="" /><span className="eko-brand-text">{APP_NAME}</span></a>;
 }
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
-const SearchSchema = z.object({ rows: z.array(CoinSummarySchema) });
 /**
  * The header search. A pasted contract address opens its coin page straight away (the page says if EKO does not
- * follow it). Anything else is matched against the coins EKO follows by ticker or name: one match opens it, several
- * are listed under the box to pick from (copycats share tickers, so EKO never guesses), none says so.
+ * follow it). Anything else matches live as you type (2+ chars) against coins EKO follows by ticker or name:
+ * arrow keys + Enter pick a match, one match on submit opens it, several are listed to pick from (copycats share
+ * tickers, so EKO never guesses), none says so.
  */
 export function ScanBox({ focus = false, onDone }: { focus?: boolean; onDone?: () => void }) {
   const [query, setQuery] = useState(''); const [busy, setBusy] = useState(false); const [checking, setChecking] = useState<string | null>(null);
   const [found, setFound] = useState<{ q: string; rows: CoinSummary[] } | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
   const input = useRef<HTMLInputElement>(null), form = useRef<HTMLFormElement>(null);
-  const open = (address: string) => { navigate(`/coin/${address}`); setQuery(''); setFound(null); onDone?.(); };
+  const live = useTypeaheadSearch(query, { enabled: !busy && !checking && !found && !dismissed });
+  const visibleRows = found ? found.rows : (live && live.rows.length > 0 ? live.rows : null);
+  const open = useCallback((address: string) => { navigate(`/coin/${address}`); setQuery(''); setFound(null); setDismissed(false); setActiveIdx(-1); onDone?.(); }, [onDone]);
+  const scanAddress = useCallback(async (addr: string) => {
+    setBusy(true); setFound(null); setDismissed(true); setChecking(addr);
+    try { await resolveAddress(addr); } finally { setBusy(false); setChecking(null); open(addr); }
+  }, [open]);
+  useEffect(() => { setActiveIdx(-1); }, [query, found]);
   useEffect(() => {
-    if (!found) return;
-    const away = (e: PointerEvent) => { if (!form.current?.contains(e.target as Node)) setFound(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setFound(null); input.current?.focus(); } };
+    if (!found && !visibleRows) return;
+    const away = (e: PointerEvent) => { if (!form.current?.contains(e.target as Node)) { setFound(null); setDismissed(true); } };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setFound(null); setDismissed(true); input.current?.focus(); } };
     window.addEventListener('pointerdown', away); window.addEventListener('keydown', esc);
     return () => { window.removeEventListener('pointerdown', away); window.removeEventListener('keydown', esc); };
-  }, [found]);
+  }, [found, visibleRows]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
@@ -63,23 +72,40 @@ export function ScanBox({ focus = false, onDone }: { focus?: boolean; onDone?: (
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, []);
+  const dropdown = found ?? (live && !live.loading && live.rows.length > 0 ? { q: live.q, rows: live.rows } : null);
   return <form ref={form} data-tour="scan" className="scanbox" role="search" onSubmit={async (e) => {
     e.preventDefault(); const q = query.trim(); if (!q || busy) return;
-    setBusy(true); setFound(null);
-    if (ADDRESS.test(q)) { setChecking(q); try { await resolveAddress(q); } finally { setBusy(false); setChecking(null); open(q); } return; }
+    if (visibleRows && activeIdx >= 0 && visibleRows[activeIdx]) { open(visibleRows[activeIdx]!.address); return; }
+    setBusy(true); setFound(null); setDismissed(true);
+    if (CA_REGEX.test(q)) { await scanAddress(q); return; }
     try {
-      const { rows } = await fetchParsed(`/search?q=${encodeURIComponent(q)}`, SearchSchema);
+      const { rows } = await fetchParsed(`/search?q=${encodeURIComponent(q)}`, SearchResponseSchema);
       if (rows.length === 1) open(rows[0]!.address); else setFound({ q, rows });
     } catch (err) { useApp.getState().toast({ kind: 'error', title: 'Search failed', body: (err as Error).message }); }
     finally { setBusy(false); }
-  }}><input ref={input} autoFocus={focus} aria-label={C.search} placeholder={C.search} value={query} onChange={(e) => { setQuery(e.target.value); setFound(null); }} enterKeyHint="go" autoComplete="off" spellCheck={false} /><button type="submit" disabled={busy || !query.trim()} aria-label={C.scan}>{busy ? '…' : '↗'}</button><kbd>/</kbd>
+  }}><input ref={input} autoFocus={focus} aria-label={C.search} placeholder={C.search} value={query}
+    onChange={(e) => { setQuery(e.target.value); setFound(null); setDismissed(false); }}
+    onFocus={() => { if (query.trim().length >= 2) setDismissed(false); }}
+    onPaste={(e) => {
+      const addr = extractPastedAddress(e.clipboardData?.getData('text'));
+      if (!addr || busy) return;
+      e.preventDefault();
+      setQuery(addr);
+      void scanAddress(addr);
+    }}
+    onKeyDown={(e) => {
+      if (!visibleRows?.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); setActiveIdx((i) => (i + 1) % visibleRows.length); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIdx((i) => (i <= 0 ? visibleRows.length - 1 : i - 1)); }
+    }}
+    enterKeyHint="go" autoComplete="off" spellCheck={false} /><button type="submit" disabled={busy || !query.trim()} aria-label={C.scan}>{busy ? '…' : '↗'}</button><kbd>/</kbd>
     {checking && <div className="scanbox-results scanbox-checking" role="status"><LedMatrix pattern="sweep" size={14} /><Shimmer>{checkingLabel(checking)}</Shimmer></div>}
-    {found && <div className="scanbox-results" role="status">{found.rows.length
-      ? <><p className="scanbox-head">{found.rows.length} coins match “{found.q}”. Check the address before you trade.</p><ul>{found.rows.map(r => <li key={r.address}><button type="button" onClick={() => open(r.address)}>
+    {dropdown && <div className="scanbox-results" role="status">{dropdown.rows.length
+      ? <><p className="scanbox-head">{found ? `${dropdown.rows.length} coins match “${dropdown.q}”. Check the address before you trade.` : `Matches for “${dropdown.q}” — check the address.`}</p><ul>{dropdown.rows.map((r, i) => <li key={r.address}><button type="button" className={i === activeIdx ? 'active' : undefined} onMouseEnter={() => setActiveIdx(i)} onClick={() => open(r.address)}>
           <span className="scanbox-sym">$<UntrustedText value={r.symbol} /></span><span className="scanbox-name"><UntrustedText value={r.name} /></span>
           <CompactVerdictChip level={r.verdict} pending={r.verdictPending} priceMove={r.priceMove} guard={r.guardV2} linked={false} historyPartial={r.historyPartial} />
           <span className="scanbox-meta num">{shortAddress(r.address)} · {formatAge(r.ageSec)} old</span></button></li>)}</ul></>
-      : <p className="scanbox-head">No coin called “{found.q}” on EKO yet. Paste its contract address to open it.</p>}</div>}
+      : <p className="scanbox-head">No coin called “{dropdown.q}” on EKO yet. Paste its contract address to open it.</p>}</div>}
   </form>;
 }
 export function PlanChip({ compact = false }: { compact?: boolean }) {
@@ -134,7 +160,7 @@ function RiskLevel({ level }: { level: number }) {
 }
 export function Sidebar() {
   const risk = useUi((s) => s.riskMode), setUi = useUi((s) => s.set), path = usePath(), views = useActiveViews();
-  return <aside className="side">{!shellHidden(views, 'search') && <ScanBox />}<Navigation /><div className="side-foot">{!shellHidden(views, 'plan') && <PlanChip />}{!shellHidden(views, 'risk') && <div data-tour="mode" className="side-risk"><span className="side-label">{C.risk}</span><Seg options={RISK_OPTIONS.map((o, i) => ({ value: o.value, label: <><RiskLevel level={i + 1} />{o.label}</> }))} value={risk} onChange={(value) => setUi({ riskMode: value as typeof risk })} label={C.risk} /></div>}<button className="btn" onClick={() => window.dispatchEvent(new Event('eko:open-alerts'))}>Alerts</button><WalletButton /><LegalLine pageHasAnalysis={path.startsWith('/coin/')} /></div></aside>;
+  return <aside className="side">{!shellHidden(views, 'search') && <ScanBox />}<Navigation /><div className="side-foot">{!shellHidden(views, 'plan') && <PlanChip />}{!shellHidden(views, 'risk') && <div data-tour="mode" className="side-risk"><span className="side-label">{C.risk}</span><Seg options={RISK_OPTIONS.map((o, i) => ({ value: o.value, label: <><RiskLevel level={i + 1} />{o.label}</> }))} value={risk} onChange={(value) => setUi({ riskMode: value as typeof risk })} label={C.risk} /></div>}<div className="side-alerts-row"><button className="btn" onClick={() => window.dispatchEvent(new Event('eko:open-alerts'))}>Alerts</button><AlertSoundButton compact /></div><WalletButton /><LegalLine pageHasAnalysis={path.startsWith('/coin/')} /></div></aside>;
 }
 /** A first connection gets this long before the header admits it is still connecting, so a normal load shows nothing. */
 export const CONNECT_GRACE_MS = 5000;

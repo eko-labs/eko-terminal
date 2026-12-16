@@ -604,7 +604,8 @@ export function robinhoodChain(registry: AddressRegistry = loadRegistry(), optio
           label: ponsHook ? 'Pons hook (registry-listed; takes its fee after the swap)'
             : pangeaHook ? 'Pangea hook (not reviewed; can change swap amounts before and after each swap)'
             : longReviewed ? 'long.xyz (Doppler) hook (source verified; takes a fixed fee after the swap, the same on buys and sells; higher in the first seconds after launch)'
-            : longHook ? 'long.xyz (Doppler) hook (its fee module is not reviewed; sets the fee and can change what a swap returns)' : 'v4 hook',
+            : longHook ? 'long.xyz (Doppler) hook (its fee module is not reviewed; sets the fee and can change what a swap returns)'
+            : 'Custom Uniswap v4 hook (not reviewed yet; EKO ran a live sell test, and trading stays off until reviewed)',
           reviewed: ponsHook || longReviewed, sourceVerified: longReviewed,
           buyFeePct: null, sellFeePct: null,
         },

@@ -174,6 +174,16 @@ describe('long.xyz (Doppler Airlock, Robinhood Chain)', () => {
     expect(robinhoodChain().facts(coin, probed(coin, lx.launchBlock, lx.launchTs), lx.launchTs + 5).hook).toMatchObject({ reviewed: false });
     expect(judgeAt().matches.find(m => m.id === 'malicious_hook')?.level).toBe('monitor');
   });
+
+  it('describes unknown custom Uniswap v4 hooks in plain English rather than raw "v4 hook"', () => {
+    const tracker = track(lx.launchTx, lx.launchBlock, lx.launchTs), coin = tracker.coin(lxToken)!;
+    const p = probed(coin, lx.launchBlock, lx.launchTs);
+    const customHook = { ...p, key: { ...p.key!, hooks: '0x00000000000000000000000000000000000028cc' as const } };
+    const facts = robinhoodChain().facts(coin, customHook, lx.launchTs + 5);
+    expect(facts.hook).toMatchObject({ reviewed: false, label: expect.stringContaining('Custom Uniswap v4 hook') });
+    expect(facts.hook.label).toContain('live sell test');
+    expect(facts.hook.label).toContain('trading stays off until reviewed');
+  });
 });
 
 describe('Robinhood log queries', () => {

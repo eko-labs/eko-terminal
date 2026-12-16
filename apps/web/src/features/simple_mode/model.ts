@@ -63,6 +63,18 @@ export const WATCHED_LATE = 'EKO started watching this coin late.';
 const WORDS: Record<AnswerKind, string> = { ok: 'Looks OK', careful: 'Be careful', dont: "Don't buy", checking: 'Still checking' };
 const KIND = { clear: 'ok', monitor: 'careful', danger: 'dont', pending: 'checking', info: 'careful' } as const;
 
+/** Short plain-English reason for a non-OK row in the Simple coins list, without clicking into the coin. */
+export function simpleRowWhy(row: Pick<RadarRow, 'verdict' | 'verdictPending' | 'topPlaybook' | 'sellCheck' | 'exitCost1kPct' | 'unavailable'>): string | null {
+  if (row.verdictPending || row.verdict === 'pending' || row.verdict === 'clear') return null;
+  if (row.sellCheck?.status === 'refused') return 'You may not be able to sell it.';
+  if (row.topPlaybook) {
+    if (row.topPlaybook === 'malicious_hook' && row.verdict === 'monitor') return UNREVIEWED_HOOK;
+    return PLAYBOOK_PLAIN[row.topPlaybook] ?? WARNING_SIGNS;
+  }
+  if (!row.unavailable?.includes('exitCost') && row.exitCost1kPct >= 50) return 'Selling costs a big share of your money.';
+  return WARNING_SIGNS;
+}
+
 /** The answer for a coin: its verdict's level (or an active guard's, which rules when there is one) in a word or two. */
 export function answerOf(c: { level: string; pending?: boolean; historyPartial?: unknown; guard?: GuardAssessmentV2 | null }): Answer {
   if (c.guard?.mode === 'active') {

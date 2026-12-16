@@ -15,6 +15,7 @@ import { heatOf } from '../../lib/heat';
 import { reducedMotion } from '../../lib/phosphor';
 import { useUi } from '../../store/ui';
 import { useShell } from '../../store/shell';
+import { useHideDanger } from '../../store/hideDanger';
 import { Link } from '../../lib/Link';
 import { COLUMNS, COLUMNS_KEY, hiddenColumnClasses, noMatchLabel, parseColumns, type ColumnId, type RadarExtraFilters, retainCompactGuard, sortAvailable, ascending, applyRadarEvents, currentAgeSec, filterRows, heatScore, RadarResponseSchema, receivedAt, scanDelayed, SORTS, sortRows, type Sort, hottest, type HotWindow } from './radarModel';
 import { serverNow } from '../../lib/clock';
@@ -75,12 +76,13 @@ export default function Radar() {
   const [mcapFilter, setMcapFilter] = useState<NonNullable<RadarExtraFilters['mcap']>>('any');
   const [minRealHolders, setMinRealHolders] = useState<NonNullable<RadarExtraFilters['minRealHolders']>>(0);
   const [cleanHolders, setCleanHolders] = useState(false);
-  const hasExtraFilters = mcapFilter !== 'any' || minRealHolders > 0 || cleanHolders;
+  const hideDanger = useHideDanger((s) => s.hideDanger), toggleHideDanger = useHideDanger((s) => s.toggle), setHideDanger = useHideDanger((s) => s.setHideDanger);
+  const hasExtraFilters = mcapFilter !== 'any' || minRealHolders > 0 || cleanHolders || hideDanger;
   const extraFilters = useMemo<RadarExtraFilters | undefined>(
-    () => hasExtraFilters ? { mcap: mcapFilter, minRealHolders, cleanHolders } : undefined,
-    [hasExtraFilters, mcapFilter, minRealHolders, cleanHolders],
+    () => hasExtraFilters ? { mcap: mcapFilter, minRealHolders, cleanHolders, hideDanger } : undefined,
+    [hasExtraFilters, mcapFilter, minRealHolders, cleanHolders, hideDanger],
   );
-  const resetExtraFilters = () => { setMcapFilter('any'); setMinRealHolders(0); setCleanHolders(false); };
+  const resetExtraFilters = () => { setMcapFilter('any'); setMinRealHolders(0); setCleanHolders(false); setHideDanger(false); };
   const cols = useCoinRowPlaces();
   const [hotWindow, setHotWindow] = useState<HotWindow>(() => {
     try { return localStorage.getItem(HOT_WINDOW_KEY) === '24h' ? '24h' : '1h'; } catch { return '1h'; }
@@ -236,6 +238,10 @@ export default function Radar() {
         <Seg options={REAL_HOLDERS_OPTIONS} value={String(minRealHolders)} onChange={(v) => setMinRealHolders(Number(v) as NonNullable<RadarExtraFilters['minRealHolders']>)} label="Minimum real holders" />
       </div>
       <i className="toolbar-div" aria-hidden="true" />
+      <button type="button" className="radar-filter-toggle radar-filter-toggle-danger" aria-pressed={hideDanger} onClick={toggleHideDanger} title="Hide coins flagged Danger">
+        <span className="radar-filter-dot" aria-hidden="true" />
+        Hide Danger
+      </button>
       <button type="button" className="radar-filter-toggle" aria-pressed={cleanHolders} onClick={() => setCleanHolders((v) => !v)}>
         <span className="radar-filter-dot" aria-hidden="true" />
         Clean holders (&lt;35% never bought)
