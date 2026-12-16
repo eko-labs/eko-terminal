@@ -17,7 +17,7 @@ import type { LoadedFeature, RowExtras } from './features/index.js';
 import type { AlertInbox } from './alerts.js';
 import type { Historian } from './historian.js';
 import type { FunderTracer } from './funders.js';
-import { registerMemoryRoutes } from './memory-routes.js';
+import { countLiveDanger, countLiveHoneypots, registerMemoryRoutes } from './memory-routes.js';
 import { limiter, registerAccountRoutes, type AccountStore } from './accounts.js';
 import { budgetedRpc, registerTradeRoutes, type Trading } from './trade.js';
 import { AgentStore, registerAgentRoutes } from './agents.js';
@@ -123,8 +123,9 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   // older one, up to RADAR_STALE_MS, is served at once while one background rebuild runs; only a missing or very old
   // list is awaited by API visitors (landing "/" never blocks).
   const RADAR_FRESH_MS = 3_000, RADAR_STALE_MS = 60_000;
-  type RadarBody = { rows: RadarRow[]; cursor: null; delayedSec: number; totals: { coins: number; clear: number; monitor: number; pending: number; danger: number; evaluatedToday: number; honeypotsRefused: number } };
+  type RadarBody = { rows: RadarRow[]; cursor: null; delayedSec: number; totals: { coins: number; clear: number; monitor: number; pending: number; danger: number; evaluatedToday: number; honeypotsRefused: number; dangerAllTime?: number } };
   let radarCache: { at: number; body: RadarBody } | null = null, radarJob: Promise<RadarBody> | null = null;
+  const allTimeRefused = () => opts.store ? Math.max(edge.today().honeypotsRefused, countLiveHoneypots(opts.store, edge)) : edge.today().honeypotsRefused;
   const buildRadarAsync = async (): Promise<RadarBody> => {
     const ctx = edge.ctx();
     const top = ranked().slice(0, LIMIT);
@@ -138,7 +139,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     const levels = [...edge.tracker.coins.values()].map(c => edge.cachedLevel(c.token));
     const count = (l: string) => levels.filter(x => x === l).length;
     return { rows, cursor: null, delayedSec: 0, totals: { coins: levels.length, clear: count('clear'), monitor: count('monitor'), pending: count('pending'),
-      danger: count('danger'), evaluatedToday: edge.today().assessed, honeypotsRefused: edge.today().honeypotsRefused } };
+      danger: count('danger'), evaluatedToday: edge.today().assessed, honeypotsRefused: allTimeRefused(), ...(opts.store ? { dangerAllTime: countLiveDanger(opts.store) } : {}) } };
   };
   const rebuildRadar = (defer: boolean) => radarJob ??= (async () => {
     if (defer) await yieldLoop();
@@ -234,7 +235,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     // restored day-old coin read as 'first scanned' hours after launch (the median jumped to ~6.5 h after a deploy).
     const firstScan = today.map(c => c.firstScanSec !== undefined && c.firstScanSec >= 0 ? c.firstScanSec - c.ts : null).filter((v): v is number => v !== null && v >= 0).sort((a, b) => a - b);
     return { rows, cursor: null, delayedSec: 0, today: { launches: today.length, medianFirstScanSec: firstScan.length ? Math.round(firstScan[Math.floor(firstScan.length / 2)]!) : null,
-      refused: edge.today().honeypotsRefused } };
+      refused: allTimeRefused() } };
   };
   const rebuildPairs = (stage: PairRow['column'], defer: boolean) => {
     const existing = pairsJobs.get(stage);

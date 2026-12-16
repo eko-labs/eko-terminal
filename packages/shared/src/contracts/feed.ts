@@ -92,7 +92,8 @@ export const RadarTotalsSchema=z.object({coins:z.number().int().nonnegative(),cl
   // TODO(spec): additive. GO-PLAN §10 "Honeypots refused" = guard refusals on trade/quote: distinct coins whose buy quote
   // the guard refused because the sell check failed, since UTC midnight and per hour over the last 24 hours. Omitted
   // while quotes do not run the sell check, so the head shows "not checked yet" rather than a zero.
-  honeypotsRefused:z.number().int().nonnegative().optional(),refusedByHour:z.array(z.number().int().nonnegative()).length(24).optional()});
+  honeypotsRefused:z.number().int().nonnegative().optional(),refusedByHour:z.array(z.number().int().nonnegative()).length(24).optional(),
+  dangerAllTime:z.number().int().nonnegative().optional()});
 export type RadarTotals=z.infer<typeof RadarTotalsSchema>;
 export const RadarResponseSchema=z.object({rows:z.array(RadarRowSchema),cursor:z.string().nullable(),delayedSec:z.number(),totals:RadarTotalsSchema.optional(),guardTotals:GuardTotalsSchema.optional()});
 export const PairRowSchema = CoinSummarySchema.extend({

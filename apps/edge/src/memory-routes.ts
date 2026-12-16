@@ -33,6 +33,20 @@ function refusalDetail(raw: unknown, explorerBase?: string): Record<string, stri
 const CALL_LEVELS = new Set(['clear', 'monitor', 'danger', 'pending']);
 const BAD = new Set(['rugged', 'honeypot', 'dumped']);
 
+/** Count live honeypot refusals in the store that remain consistent with current in-memory assessments. */
+export function countLiveHoneypots(store: HistoryStore, edge: Edge, extraSql = ''): number {
+  return store.query<{ token: string }>(`SELECT token FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%' ${extraSql}`)
+    .filter(r => {
+      const a = edge.assessment(r.token);
+      return !a || a.verdict.playbooks.some(x => x.id === 'honeypot' && x.level === 'danger');
+    }).length;
+}
+
+/** Count all live launches flagged Danger in the persistent history store. */
+export function countLiveDanger(store: HistoryStore): number {
+  return store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger'`)[0]!.n;
+}
+
 /**
  * Routes over EKO's memory: a deployer's record (and its crew's), the public scoreboard, and the calibration table the
  * thresholds are refit from. All read-only.
@@ -51,9 +65,7 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     const a = edge.assessment(token);
     return !a || a.verdict.level === 'danger';
   };
-  const countLiveHoneypots = (extraSql = '') =>
-    store.query<{ token: string }>(`SELECT token FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%' ${extraSql}`)
-      .filter(r => liveHoneypotConsistent(r.token)).length;
+  const countHoneypots = (extraSql = '') => countLiveHoneypots(store, edge, extraSql);
 
   app.get('/v1/memory', async (req, reply) => {
     if (!memoryReadLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests; slow down.' });
@@ -111,8 +123,8 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     if (!memoryReadLimit(req.ip)) return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests; slow down.' });
     const kind = req.query.kind ?? 'calls', before = Number(req.query.cursor ?? Number.MAX_SAFE_INTEGER) || Number.MAX_SAFE_INTEGER;
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
-    const refused = countLiveHoneypots();
-    const missed = countLiveHoneypots(`AND first_level IN ('clear','info','monitor')`);
+    const refused = countHoneypots();
+    const missed = countHoneypots(`AND first_level IN ('clear','info','monitor')`);
     const through = new Date().toISOString(), observed = { status: 'observed' as const, ...(since ? { since: iso(since)! } : {}), through };
     const page = 50;
     let rows: ScoreboardRow[] = [], cursor: string | null = null;
@@ -174,9 +186,9 @@ export function registerMemoryRoutes(app: FastifyInstance, edge: Edge, m: { stor
     const since = store.query<{ t: number | null }>(`SELECT min(first_at) AS t FROM launches WHERE source = 'live'`)[0]!.t;
     const launchesTracked = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches`)[0]!.n;
     const tradedLaunches = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE swaps >= 2`)[0]!.n;
-    const honeypotsRefused = countLiveHoneypots();
-    const honeypotsMissed = countLiveHoneypots(`AND first_level IN ('clear','info','monitor')`);
-    const dangerFlagsTotal = store.query<{ n: number }>(`SELECT count(*) AS n FROM launches WHERE source = 'live' AND level = 'danger'`)[0]!.n;
+    const honeypotsRefused = countHoneypots();
+    const honeypotsMissed = countHoneypots(`AND first_level IN ('clear','info','monitor')`);
+    const dangerFlagsTotal = countLiveDanger(store);
     const grades = store.query<{ clearHits: number; clearMisses: number; dangerHits: number; dangerMisses: number }>(`
       SELECT
         sum(CASE WHEN l.first_level = 'clear' AND o.outcome NOT IN ('rugged','honeypot','dumped') THEN 1 ELSE 0 END) AS clearHits,

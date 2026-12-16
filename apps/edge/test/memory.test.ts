@@ -187,6 +187,8 @@ describe('memory routes', () => {
     }
     const proof = (await app.inject({ url: '/v1/proof' })).json();
     expect(proof.totals).toMatchObject({ launchesTracked: 4, tradedLaunches: 4, honeypotsRefused: 1, honeypotsMissed: 0, gradedCalls: 2, clearHits: 0, clearMisses: 1, dangerHits: 1, dangerMisses: 0 });
+    const radar = (await app.inject({ url: '/v1/radar' })).json();
+    expect(radar.totals).toMatchObject({ honeypotsRefused: 1, dangerAllTime: 1 });
     expect(proof.recentRefusals).toHaveLength(1);
     expect(proof.recentRefusals[0]).toMatchObject({ coin: A(1), sellCheckBlock: 123456, sellCheckResult: 'sell_reverted', sellCheckLossPct: 100, scanPath: `/scan?address=${A(1)}`, replayEndpoint: `/v1/coins/${A(1)}/sell-check/replay` });
     expect(proof.methodology.liveReplayEndpoint).toBe('/v1/coins/:address/sell-check/replay');
