@@ -36,6 +36,14 @@ describe('bounded browser reads', () => {
     expect(transport).toHaveBeenCalledTimes(2); await vi.advanceTimersByTimeAsync(1); await again;
     expect(transport).toHaveBeenCalledTimes(3);
   });
+  it('does not back off 401 session checks on /me so wallet sign-in prompts immediately', async () => {
+    vi.useFakeTimers();
+    const transport = vi.fn().mockResolvedValueOnce(json({ error: 'wallet_auth_required' }, 401)).mockResolvedValueOnce(json({ accountId: 'a1' }, 200));
+    const api = createApi('/v1', transport);
+    await expect(api.request('/me')).rejects.toMatchObject({ status: 401 });
+    await expect(api.request('/me')).resolves.toEqual({ accountId: 'a1' });
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
   it('does not fetch while hidden and lets one subscriber cancel without cancelling another', async () => {
     vi.useFakeTimers(); const doc = new EventTarget() as EventTarget & { visibilityState: string }; doc.visibilityState = 'hidden'; vi.stubGlobal('document', doc);
     const transport = vi.fn(async () => json({ ok: true })), api = createApi('/v1', transport), ac = new AbortController();

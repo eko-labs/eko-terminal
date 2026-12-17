@@ -62,7 +62,10 @@ export class RequestControl {
         e.next = Date.now() + spacing;
         try { const result = await work(controller.signal); e.failures = 0; return result; }
         catch (error) {
-          if ((error as Error).name !== 'AbortError') {
+          const status = (error as { status?: number })?.status;
+          // 401/403/404/409 are valid auth or domain answers (e.g. GET /v1/me before SIWE sign-in),
+          // never server failures — backing off /me by 10–20s stalls wallet verification.
+          if ((error as Error).name !== 'AbortError' && (status === undefined || status === 0 || status === 429 || status >= 500)) {
             e.failures++; e.next = Math.max(e.next, Date.now() + Math.min(60000, RESOURCE_SPACING_MS * 2 ** Math.min(e.failures, 4)));
           }
           throw error;

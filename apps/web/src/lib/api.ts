@@ -69,6 +69,7 @@ export function createApi(base = API_BASE, transport: FetchTransport = (url, ini
     if (method !== 'GET' && !quote && !opts.background) return send(path, opts);
     const key = resourceKey(apiUrl(base, path)) + (quote || opts.background ? JSON.stringify(opts.body) : '');
     const market = /\/(coins|pairs|radar|feed|ghost-reports)(\/|\?|$)/.test(path);
+    const session = /^\/?(?:v1\/)?me(\/|$)/.test(path);
     return control.run(key, async signal => {
       const read = async () => { const result = await send(path, { ...opts, signal }); validate?.(result); return result; };
       try { return await read(); }
@@ -79,7 +80,7 @@ export function createApi(base = API_BASE, transport: FetchTransport = (url, ini
         await control.admission(signal);
         return read();
       }
-    }, opts.signal, market ? MARKET_SPACING_MS : 1000);
+    }, opts.signal, session ? 0 : market ? MARKET_SPACING_MS : 1000);
   }
   return {
     request,
