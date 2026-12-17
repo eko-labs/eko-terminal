@@ -680,6 +680,7 @@ export function Footer() {
           <h2>Explore</h2>
           <a href="/docs">Documentation</a>
           <a href="/whitepaper">Whitepaper</a>
+          <a href="https://x.com/EkoTerminal" target="_blank" rel="noopener noreferrer">X (@EkoTerminal) ↗</a>
           <a href="https://github.com/eko-labs/eko-terminal" target="_blank" rel="noopener noreferrer">Open source (GitHub) ↗</a>
           <a href="/v1/proof" target="_blank" rel="noopener noreferrer">Live proof packet (/v1/proof) ↗</a>
           <a href="https://github.com/eko-labs/eko-terminal/actions/workflows/verify-catches.yml" target="_blank" rel="noopener noreferrer">Daily RPC verification CI ↗</a>

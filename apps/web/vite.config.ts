@@ -35,8 +35,8 @@ function serveLanding(): Connect.NextHandleFunction {
 const ROBINHOOD_DESCRIPTION = 'The harness your trading agent runs inside. Built on Robinhood Chain. Not affiliated with, endorsed by, or officially connected with Robinhood Markets, Inc.';
 const chainHtml = (): Plugin => ({ name: 'eko-chain-html', transformIndexHtml(html) {
   if (process.env.VITE_EKO_CHAIN !== 'robinhood') return html;
-  const next = html.replace(/(<meta (?:name="description"|property="og:description") content=")[^"]*(")/g, `$1${ROBINHOOD_DESCRIPTION}$2`);
-  if ((next.match(/Robinhood Markets, Inc\./g) ?? []).length !== 2) throw new Error('index.html must carry description and og:description metas for the Robinhood build to replace');
+  const next = html.replace(/(<meta (?:name="description"|property="og:description"|name="twitter:description") content=")[^"]*(")/g, `$1${ROBINHOOD_DESCRIPTION}$2`);
+  if ((next.match(/Robinhood Markets, Inc\./g) ?? []).length !== 3) throw new Error('index.html must carry description, og:description and twitter:description metas for the Robinhood build to replace');
   return next;
 } });
 // The edge serves dist as it is (@fastify/static, preCompressed): text files get .br and .gz siblings here, once, at the

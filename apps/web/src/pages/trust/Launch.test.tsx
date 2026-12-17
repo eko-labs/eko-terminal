@@ -1,16 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PublicConfig } from '@eko/shared';
 import { resolveRoute } from '../../routes';
 import { POLICY_DISCLOSURES } from '../../copy/legal';
 import { NO_TOKEN, NOT_PUBLISHED, PENDING_OWNER, PROJECT_LINKS } from '../../copy/trust';
 import { LegalLine } from '../../components/shell/Shell';
 import { CHAIN_KEY } from '../../lib/chain';
+import { useShell } from '../../store/shell';
 import { Official, Security, Transparency } from './Launch';
+
+// Server rendering reads Zustand's initial snapshot; select the seeded state so config.token can be tested.
+vi.mock('../../store/shell', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../store/shell')>();
+  return { ...actual, useShell: Object.assign((select: (state: ReturnType<typeof actual.useShell.getState>) => unknown) => select(actual.useShell.getState()), actual.useShell) };
+});
+
+afterEach(() => useShell.setState({ config: null }));
 
 const PAGES = [['/official', Official], ['/transparency', Transparency], ['/security', Security]] as const;
 // Every outbound link must be one of the verified project links; nothing else may look official.
-const VERIFIED = new Set([PROJECT_LINKS.site, PROJECT_LINKS.elysiumSite, PROJECT_LINKS.repo, PROJECT_LINKS.advisory, PROJECT_LINKS.findings, PROJECT_LINKS.securityPolicy, `mailto:${PROJECT_LINKS.mailbox}`]);
+const VERIFIED = new Set([PROJECT_LINKS.site, PROJECT_LINKS.elysiumSite, PROJECT_LINKS.x, PROJECT_LINKS.repo, PROJECT_LINKS.advisory, PROJECT_LINKS.findings, PROJECT_LINKS.securityPolicy, `mailto:${PROJECT_LINKS.mailbox}`]);
 // The page-by-page wording below is the Elysium build's; trust.chains.test.tsx checks both chains' copy.
 const ELYSIUM = CHAIN_KEY === 'elysium';
 const outbound = (html: string) => [...html.matchAll(/href="((?:https?:|mailto:)[^"]*)"/g)].map(m => m[1]!);
@@ -86,5 +96,25 @@ describe('public trust pages', () => {
   it('links all three pages from the shared desktop/mobile legal footer', () => {
     const html = renderToStaticMarkup(<LegalLine />);
     for (const path of ['/official', '/transparency', '/security']) expect(html).toContain(`href="${path}"`);
+  });
+
+  it('promotes the live token CA out of "No token yet" on /official and /transparency once configured', () => {
+    const token = { address: '0xabababababababababababababababababababab' as const, symbol: 'EKO' };
+    const prev = useShell.getState().config;
+    useShell.setState({ config: { ...(prev ?? {}), token } as PublicConfig });
+    try {
+      const official = renderToStaticMarkup(<Official />);
+      expect(official).not.toContain(NO_TOKEN);
+      expect(official).toContain('Official $EKO contract');
+      expect(official).toContain(token.address);
+      expect(official).toContain(`/coin/${token.address}`);
+
+      const transparency = renderToStaticMarkup(<Transparency />);
+      expect(transparency).not.toContain(NO_TOKEN);
+      expect(transparency).toContain('Official $EKO contract');
+      expect(transparency).toContain(token.address);
+    } finally {
+      useShell.setState({ config: prev });
+    }
   });
 });

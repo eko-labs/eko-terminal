@@ -35,19 +35,43 @@ function precompress(): Plugin {
 // swaps its description meta for the Robinhood one (the non-affiliation line the earlier Robinhood landing used).
 const ROBINHOOD_DESCRIPTION = 'Source-available trench terminal, deterministic on-chain risk scanner (github.com/eko-labs/eko-terminal), guarded Uniswap v4 quotes, and stateless MCP preflight server (/mcp) built on Robinhood Chain. Not affiliated with, endorsed by, or officially connected with Robinhood Markets, Inc.'
 
+const OG_IMAGE = 'https://ekoterminal.com/icons/eko-og.png'
+
+function shareMeta(url: string, title: string, description: string): string {
+  return [
+    '<meta property="og:type" content="website" />',
+    '<meta property="og:site_name" content="EKO" />',
+    `<meta property="og:url" content="${url}" />`,
+    `<meta property="og:title" content="${title}" />`,
+    `<meta property="og:description" content="${description}" />`,
+    `<meta property="og:image" content="${OG_IMAGE}" />`,
+    '<meta property="og:image:width" content="1200" />',
+    '<meta property="og:image:height" content="630" />',
+    '<meta name="twitter:card" content="summary_large_image" />',
+    '<meta name="twitter:site" content="@EkoTerminal" />',
+    `<meta name="twitter:title" content="${title}" />`,
+    `<meta name="twitter:description" content="${description}" />`,
+    `<meta name="twitter:image" content="${OG_IMAGE}" />`,
+  ].join('\n    ')
+}
+
 function chainHtml(chain: string | undefined): Plugin {
   return {
     name: 'eko-chain-html',
     transformIndexHtml(html, ctx) {
-      if (chain !== 'robinhood' || !/(^|\/)index\.html$/.test(ctx.filename)) return html
-      const next = html.replace(/(<meta name="description" content=")[^"]*(")/, `$1${ROBINHOOD_DESCRIPTION}$2`)
-      if (next === html) throw new Error('index.html has no description meta for the Robinhood build to replace')
-      // Link previews (X, Telegram, Discord) for ekoterminal.com itself.
-      const share = ['<meta property="og:type" content="website" />', '<meta property="og:site_name" content="EKO" />',
-        '<meta property="og:url" content="https://ekoterminal.com/" />', '<meta property="og:title" content="EKO — Every move has a cause." />',
-        `<meta property="og:description" content="${ROBINHOOD_DESCRIPTION}" />`, '<meta property="og:image" content="https://ekoterminal.com/icons/eko-512.png" />',
-        '<meta name="twitter:card" content="summary" />'].join('\n    ')
-      return next.replace(/(<meta name="description"[^>]*>)/, `$1\n    ${share}`)
+      if (chain !== 'robinhood') return html
+      if (/(^|\/)index\.html$/.test(ctx.filename)) {
+        const next = html.replace(/(<meta name="description" content=")[^"]*(")/, `$1${ROBINHOOD_DESCRIPTION}$2`)
+        if (next === html) throw new Error('index.html has no description meta for the Robinhood build to replace')
+        return next.replace(/(<meta name="description"[^>]*>)/, `$1\n    ${shareMeta('https://ekoterminal.com/', 'EKO — Every move has a cause.', ROBINHOOD_DESCRIPTION)}`)
+      }
+      if (/(^|\/)docs\.html$/.test(ctx.filename)) {
+        return html.replace(/(<meta name="description"[^>]*>)/, `$1\n    ${shareMeta('https://ekoterminal.com/docs', 'EKO Docs — Pre-trade checks & terminal guide', 'Use the EKO terminal to find tracked coins, read deterministic checks, connect agents via MCP, and trade from your own wallet.')}`)
+      }
+      if (/(^|\/)whitepaper\.html$/.test(ctx.filename)) {
+        return html.replace(/(<meta name="description"[^>]*>)/, `$1\n    ${shareMeta('https://ekoterminal.com/whitepaper', 'EKO Whitepaper', 'How EKO tracks new coins, evaluates buyer risk, and prepares wallet-signed trades on Robinhood Chain.')}`)
+      }
+      return html
     },
   }
 }

@@ -16,6 +16,7 @@ export const ELYSIUM_SITE = 'https://elysium.ekoterminal.com';
 export const PROJECT_LINKS = {
   site: 'https://ekoterminal.com',
   elysiumSite: ELYSIUM_SITE,
+  x: 'https://x.com/EkoTerminal',
   repo: 'https://github.com/eko-labs/eko-terminal',
   advisory: 'https://github.com/eko-labs/eko-terminal/security/advisories/new',
   findings: 'https://github.com/eko-labs/eko-terminal/blob/main/contracts/review/findings.yaml',
@@ -91,13 +92,14 @@ export const OFFICIAL_BY_CHAIN: Readonly<Record<ChainKey, OfficialCopy>> = {
     ...OFFICIAL_INTRO,
     verified: [
       { label: 'Website', text: 'ekoterminal.com', href: PROJECT_LINKS.site, note: 'The terminal and these pages.' },
+      { label: 'X (Twitter)', text: '@EkoTerminal', href: PROJECT_LINKS.x, note: 'Official announcements and updates.' },
       ...VERIFIED_COMMON,
     ],
     ...UNPUBLISHED_INTRO,
     unpublished: [
       { label: 'EKO token contract', note: 'There is no EKO token yet.' },
       { label: 'Dev fee wallet', note: 'Robinhood Chain address.' },
-      { label: 'X, Telegram and Farcaster accounts', note: 'Account names.' },
+      { label: 'Telegram and Farcaster accounts', note: 'Account names.' },
       { label: 'Status page', note: 'Web address.' },
     ],
   },
