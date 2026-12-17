@@ -2,6 +2,8 @@ import { CoinAvatar } from '../../components/CoinAvatar';
 import { knownCoinIdentity } from '../../lib/coinIdentity';
 import { useRecentCoins } from '../../lib/recentCoins';
 import { maybePlayDangerChime } from '../../lib/alertSound';
+import { useSimple } from '../../features/simple_mode/choice';
+import { useViewNudge } from '../../features/simple_mode/ViewBanner';
 import { BlueChipBadge, BlueChipDetails } from '../../components/BlueChip';
 import { useOnboarding } from '../../store/onboarding';
 import { WatchButton } from '../../components/WatchButton';
@@ -76,6 +78,7 @@ function CoinPage({address}:{address:string}){
  const nameText=identity?.name.text??row?.name.text;
  const curVerdict=verdict?.level??row?.verdict??'pending';
  useEffect(()=>{if(!symText&&curVerdict==='pending')return;useRecentCoins.getState().record({address,symbol:symText,name:nameText,verdict:curVerdict});},[address,symText,nameText,curVerdict]);
+ useViewNudge(address,'full');
  useEffect(()=>{const ac=new AbortController();setRowWait(true);void fetchCoinRow(address,ac.signal).then(r=>{setRow(r);setRowWait(false);}).catch(e=>{if((e as Error).name!=='AbortError')setRowWait(false);});if(MOCKS || me?.account.wallet) void fetchParsed('/agents',z.object({agents:z.array(AgentSchema)}),{signal:ac.signal}).then(r=>setAgents(r.agents.filter(a=>a.kind==='onchain'))).catch(()=>undefined);return()=>ac.abort();},[address, me?.account.wallet]);
  // TODO(spec): PublicConfig has no own-token address field. Use an explicit deployment address; never infer it from an untrusted symbol.
  const ownToken=!!import.meta.env.VITE_EKO_TOKEN_ADDRESS&&address.toLowerCase()===String(import.meta.env.VITE_EKO_TOKEN_ADDRESS).toLowerCase();
@@ -139,7 +142,7 @@ function CoinPage({address}:{address:string}){
   </div>
   <div className="coin-meta-bar">
    <div className="sub coin-tags">{row&&<HeatTag heat={displayHeat({...row,verdict:verdict?.level??row.verdict})}/>}<BlueChipBadge value={card?.blueChip} /><span className="coin-ca"><span className="addr coin-addr" title={address}>{short(address)}</span><button className="iconbtn coin-copy" aria-label="Copy address" title="Copy address" onClick={()=>void navigator.clipboard?.writeText(address).then(()=>toast({kind:'ok',title:'Address copied'})).catch(()=>undefined)}>⧉</button>{elsewhere.map(l=><a key={l.label} className="coin-elsewhere" href={l.href} target="_blank" rel="noopener noreferrer" title={`Open on ${l.label}`}>{l.label}<IconOut/></a>)}</span><CoinSocials address={address} variant="full" />{(identity||row)&&<span className="coin-facts">{identity&&<><span className="coin-fact">{launchpadLabel(identity.launchpad, identity.stage === 'graduated')}</span>{quotedIn(card?.identity.quoteSymbol??row?.quoteSymbol)&&<span className="coin-fact" title={`Quoted in ${card?.identity.quoteSymbol??row?.quoteSymbol}`}>{quotedIn(card?.identity.quoteSymbol??row?.quoteSymbol)}</span>}<span className="coin-fact">{identity.stage==='graduated'?'Migrated':identity.stage==='unknown'?'Stage not checked':POOL_LAUNCHPADS.has(identity.launchpad)?'Uniswap pool':`Curve ${card?.identity.curvePct??'—'}%`}</span></>}{row&&<span className="coin-fact coin-age">{formatAge(row.ageSec)} old</span>}</span>}</div>
-   <button type="button" className="coin-evidence-cta" onClick={showEvidence}>{evidenceLabel}</button>
+   <div className="coin-meta-end">{config?.flags.simple_mode&&<button type="button" className="coin-view-switch" title="Switch to plain-English Simple view" onClick={()=>{useSimple.getState().choose('simple');window.scrollTo({top:0});}}>Simple view →</button>}<button type="button" className="coin-evidence-cta" onClick={showEvidence}>{evidenceLabel}</button></div>
   </div>
  </header>
  <CoinGlance coin={address} card={card} verdict={verdict} row={row} guard={headerGuard} onVerdict={showEvidence}/>

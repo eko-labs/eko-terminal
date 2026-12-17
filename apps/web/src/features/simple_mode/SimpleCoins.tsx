@@ -19,6 +19,7 @@ import { LENSES, SORTS, isSort, matches, sortRows, trenchTags } from './trench';
 import { answerOf, dollars, moveText, simpleRowWhy, type Answer } from './model';
 import { AnswerChip, CoinSearch, Ticker } from './parts';
 import { LIST_FINISH, LIST_WALK, Walkthrough } from './Walkthrough';
+import { ViewBanner } from './ViewBanner';
 import '../../pages/terminal/radar.css';
 import '../../pages/terminal/coin.css';
 import './simple.css';
@@ -107,6 +108,7 @@ export default function SimpleCoins() {
       </dl>
     </div>
     <div data-walk="search" className="sv-search-wrap"><CoinSearch /></div>
+    <ViewBanner view="simple" />
     <Busy rows={rows} loading={loading && !rows.length} />
     <section aria-labelledby="sv-all-h">
       <div className="sec-head"><h2 id="sv-all-h">All coins</h2>

@@ -37,6 +37,7 @@ import { answerOf, holdersFlagged, reasonsOf, type Reason, type Tone } from './m
 import { Ticker } from './parts';
 import { STEER, TRADE_FILTERS, ageShort, changeChips, countShort, filterTrades, flowBox, headerStats, holderStats, signedPct, stripFacts, totalSupply, tradeRows, usdShort, type Glance, type TradeFilter } from './trader';
 import { Walkthrough, coinWalk } from './Walkthrough';
+import { useViewNudge } from './ViewBanner';
 import '../../pages/terminal/radar.css';
 import '../../pages/terminal/coin.css';
 import './simple.css';
@@ -85,6 +86,7 @@ function SimpleCoinPage({ address }: { address: string }) {
     if (!recentSym && recentVerdict === 'pending') return;
     useRecentCoins.getState().record({ address, symbol: recentSym, name: recentName, verdict: recentVerdict });
   }, [address, recentSym, recentName, recentVerdict]);
+  useViewNudge(address, 'simple');
   const px = row?.priceUnavailable ? undefined : bars.at(-1)?.c ?? row?.priceUsd;
   const symbol = identity ? inertText(identity.symbol.text) : undefined;
   const head = headerStats(card, row, flows, px, formatCoinPrice), chips = changeChips(row, bars);
@@ -134,6 +136,7 @@ function SimpleCoinPage({ address }: { address: string }) {
                 smartBuyers={row?.smartBuyers}
               />
               <WatchButton kind="coin" target={address} />
+              <button type="button" className="btn btn-sm" title="Switch to Full terminal for Holder Quality, Pre-call check & raw contract evidence" onClick={() => { useSimple.getState().choose('full'); window.scrollTo({ top: 0 }); }}>Full view →</button>
             </div>
           </div>
           <div className="sv-tr-idline">
@@ -210,7 +213,10 @@ function SimpleCoinPage({ address }: { address: string }) {
         </section>}
         </div>
       </div>
-      <button type="button" className="sv-more" onClick={() => { useSimple.getState().choose('full'); window.scrollTo({ top: 0 }); }}>Open the full terminal for this coin</button>
+      <div className="sv-more-card">
+        <p><b>Want more detail?</b> Full view adds Radar tables, Holder Quality, Pre-call checks &amp; raw evidence.</p>
+        <button type="button" className="btn sv-mode-cta" onClick={() => { useSimple.getState().choose('full'); window.scrollTo({ top: 0 }); }}>Open in Full terminal →</button>
+      </div>
       <Walkthrough walk="coin" steps={steps} ready={!!verdict && !!card} />
     </div>
   </CoinDetailScope></CoinSlotScope>;

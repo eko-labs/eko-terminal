@@ -7,6 +7,9 @@ import { maybePlayDangerChime, resetAlertSoundCooldowns, useAlertSound } from '.
 import { useHideDanger } from '../store/hideDanger';
 import { filterRows, rowWhy } from '../pages/terminal/radarModel';
 import { simpleRowWhy } from '../features/simple_mode/model';
+import { savedDismissed, useSimple } from '../features/simple_mode/choice';
+import { ViewBannerView } from '../features/simple_mode/ViewBanner';
+import Switch from '../features/simple_mode/Switch';
 import { createRadarRows } from '../mocks/demo/radar';
 
 let mockPath = '/radar';
@@ -20,6 +23,7 @@ afterEach(() => {
   useRecentCoins.getState().clear();
   useHideDanger.getState().setHideDanger(false);
   useAlertSound.setState({ enabled: false });
+  useSimple.setState({ choice: 'simple', switched: false, dismissedBanners: [], nudged: false, coinsViewed: [] });
   resetAlertSoundCooldowns();
   mockPath = '/radar';
   vi.restoreAllMocks();
@@ -158,5 +162,49 @@ describe('opt-in Danger alert sound', () => {
     expect(onHtml).toContain('Sound: On');
     expect(onHtml).toContain('aria-pressed="true"');
     vi.unstubAllGlobals();
+  });
+});
+
+describe('Simple / Full view discoverability & reminders', () => {
+  it('labels the desktop top-bar switch with View and renders both dismissible mode banners', () => {
+    const sw = renderToStaticMarkup(<Switch compact={false} />);
+    expect(sw).toContain('sv-switch-kicker');
+    expect(sw).toContain('>View<');
+    expect(sw).toContain('sv-switch-fresh');
+
+    const simpleBanner = renderToStaticMarkup(<ViewBannerView view="simple" onSwitch={() => {}} onDismiss={() => {}} />);
+    expect(simpleBanner).toContain('Simple view');
+    expect(simpleBanner).toContain('Switch to Full →');
+    expect(simpleBanner).toContain('Dismiss view reminder');
+
+    const fullBanner = renderToStaticMarkup(<ViewBannerView view="full" onSwitch={() => {}} onDismiss={() => {}} />);
+    expect(fullBanner).toContain('Full terminal');
+    expect(fullBanner).toContain('Switch to Simple →');
+  });
+
+  it('triggers the one-time view nudge on the 2nd distinct coin only when the user has never switched', () => {
+    expect(useSimple.getState().noteCoinVisit(addr('1'))).toBe(false);
+    // Revisiting the same coin does not count as a 2nd coin.
+    expect(useSimple.getState().noteCoinVisit(addr('1'))).toBe(false);
+    // 2nd distinct coin fires the one-time nudge.
+    expect(useSimple.getState().noteCoinVisit(addr('2'))).toBe(true);
+    // 3rd coin never fires again.
+    expect(useSimple.getState().noteCoinVisit(addr('3'))).toBe(false);
+
+    // If the visitor already manually switched views, nudge never fires.
+    useSimple.setState({ switched: false, nudged: false, coinsViewed: [] });
+    useSimple.getState().choose('full');
+    expect(useSimple.getState().switched).toBe(true);
+    expect(useSimple.getState().noteCoinVisit(addr('4'))).toBe(false);
+    expect(useSimple.getState().noteCoinVisit(addr('5'))).toBe(false);
+  });
+
+  it('tracks per-view banner dismissals safely', () => {
+    expect(savedDismissed('["simple","bogus"]')).toEqual(['simple']);
+    expect(savedDismissed('bad-json')).toEqual([]);
+    useSimple.getState().dismissBanner('simple');
+    expect(useSimple.getState().dismissedBanners).toEqual(['simple']);
+    useSimple.getState().dismissBanner('full');
+    expect(useSimple.getState().dismissedBanners).toEqual(['simple', 'full']);
   });
 });
