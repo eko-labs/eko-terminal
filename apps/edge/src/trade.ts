@@ -49,14 +49,14 @@ export const ORDERS_KEPT = 500, QUOTES_PER_MIN = 60;
 /** Orders per minute per account and per address (each new one is a paid-lane simulation), and orders in flight per account. */
 export const ORDERS_PER_MIN = 20, ORDERS_PER_MIN_PER_ADDRESS = 60, MAX_IN_FLIGHT = 10;
 /** Trading's whole share of the paid RPC lane: calls a minute and in flight, for every route and agent together. */
-export const TRADE_RPC_PER_MIN = 400, TRADE_RPC_IN_FLIGHT = 8;
+export const TRADE_RPC_PER_MIN = 800, TRADE_RPC_IN_FLIGHT = 24;
 /** Quotes from signed-out clients, all together, a minute: they share a slice of trading's budget, never all of it.
  *  Identical signed-out requests share one quote for ANON_QUOTE_SHARE_MS (most visitors look at the default amount), so
  *  this counts distinct coin, side and amount combinations, not visitors. */
 export const ANON_QUOTES_PER_MIN = 80, ANON_QUOTES_PER_IP_MIN = 20, ANON_QUOTE_SHARE_MS = 4000;
 /** Signed-out quotes' sub-budget of trading's RPC: strictly smaller than TRADE_RPC_*, so anonymous traffic cannot
  *  starve signed-in quotes or order simulations. */
-export const ANON_RPC_PER_MIN = 120, ANON_RPC_IN_FLIGHT = 3;
+export const ANON_RPC_PER_MIN = 200, ANON_RPC_IN_FLIGHT = 8;
 
 /**
  * Trading's own budget on the shared RPC: quotes, order simulations and receipt checks from every route (web, MCP)
