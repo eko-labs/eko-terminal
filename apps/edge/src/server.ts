@@ -56,7 +56,7 @@ export function pickEncoding(accept: string | undefined): 'br' | 'gzip' | null {
  * deployment's chain (edge.chain). Accounts, agents and trading are served when a store is open; burn routes are not.
  */
 /** Read methods the web app's wallet layer may relay (network badge, balances, token reads). Nothing that sends. */
-export const RELAY_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_getBalance', 'eth_getTransactionCount', 'eth_getCode', 'eth_call', 'eth_gasPrice', 'eth_maxPriorityFeePerGas', 'eth_getBlockByNumber', 'eth_getTransactionReceipt', 'eth_estimateGas']);
+export const RELAY_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_getBalance', 'eth_getTransactionCount', 'eth_getCode', 'eth_call', 'eth_gasPrice', 'eth_maxPriorityFeePerGas', 'eth_getBlockByNumber', 'eth_getTransactionByHash', 'eth_getTransactionReceipt', 'eth_estimateGas']);
 
 export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: string; logger?: boolean; rpc?: Rpc; store?: HistoryStore; historian?: Historian; funders?: FunderTracer; accounts?: AccountStore; trading?: Trading; maxTradeUsd?: number; flags?: ReadonlySet<string>; token?: { address: Address; symbol?: string }; features?: readonly LoadedFeature[]; alerts?: AlertInbox; onApproval?: (accountId: string, a: Approval) => void; trustProxyHops?: number; build?: BuildInfo; relay?: RelayClient; tokenSocials?: (address: string) => Promise<TokenSocials> } = {}): FastifyInstance {
   // Trust exactly the proxies in front of us (Railway: one hop), so a client cannot pick its own req.ip with X-Forwarded-For.

@@ -74,7 +74,7 @@ export async function approveExactToken(step: { token: string; spender: string; 
     args: [spender as Address, BigInt(amount)], chainId: target,
     ...(account ? { account: account as Address } : {}),
   });
-  const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: target });
+  const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: target, checkReplacement: false, pollingInterval: 1_000 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted');
   return hash;
 }
@@ -91,7 +91,7 @@ export async function approveExactPermit2(step: { token: string; spender: string
     args: [step.token as Address, step.spender as Address, BigInt(step.amount), step.expiration], chainId: target,
     ...(account ? { account: account as Address } : {}),
   });
-  const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: target });
+  const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: target, checkReplacement: false, pollingInterval: 1_000 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted');
   return hash;
 }

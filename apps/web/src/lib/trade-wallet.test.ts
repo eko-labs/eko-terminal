@@ -13,7 +13,7 @@ describe('shared wallet exact-approval primitive (wagmi spies)', () => {
     expect(await approveExactToken({ token, spender, amount: '900719925474099312345' }, BUILD_CHAIN_ID, account, check)).toBe(hash);
     expect(check).toHaveBeenCalledOnce(); expect(check.mock.invocationCallOrder[0]).toBeLessThan(spies.writeContract.mock.invocationCallOrder[0]);
     expect(spies.writeContract).toHaveBeenCalledWith({}, expect.objectContaining({ address: token, functionName: 'approve', args: [spender, 900719925474099312345n], chainId: BUILD_CHAIN_ID, account }));
-    expect(spies.waitForTransactionReceipt).toHaveBeenCalledWith({}, { hash, chainId: BUILD_CHAIN_ID });
+    expect(spies.waitForTransactionReceipt).toHaveBeenCalledWith({}, { hash, chainId: BUILD_CHAIN_ID, checkReplacement: false, pollingInterval: 1_000 });
   });
   it('a changed wallet/admission check prevents opening the wallet', async () => {
     await expect(approveExactToken({ token, spender, amount: '1' }, BUILD_CHAIN_ID, account, () => { throw new Error('Wallet changed'); })).rejects.toThrow('Wallet changed');
