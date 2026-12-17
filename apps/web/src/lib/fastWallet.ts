@@ -508,12 +508,25 @@ export async function fastWalletSiweSignIn(chainId: number = BUILD_CHAIN_ID): Pr
   }
 
   const ref = capturedReferral();
-  await fetchParsed('/auth/siwe/verify', MeSchema, {
+  const verifiedMe = await fetchParsed('/auth/siwe/verify', MeSchema, {
     body: { message, signature, ...(ref ? { ref } : {}) },
   });
   clearReferral();
-  await useApp.getState().refreshSession();
+  useShell.setState?.({ me: verifiedMe });
+  if (verifiedMe?.account) {
+    useApp.setState?.({
+      account: {
+        id: verifiedMe.account.id,
+        kind: verifiedMe.account.wallet ? 'wallet' : 'guest',
+        walletAddress: verifiedMe.account.wallet?.toLowerCase() ?? null,
+        displayName: null,
+        role: 'user',
+      },
+    });
+  }
+  const sessionSync = Promise.resolve(useApp.getState().refreshSession()).catch(() => undefined);
   useShell.getState().realtime?.reconnect();
+  void sessionSync;
 }
 
 /** Sends a raw transaction signed locally by the unlocked fast wallet. */
@@ -559,6 +572,8 @@ export async function fastWalletApproveToken(
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false, pollingInterval: 250 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted.');
+  // Brief settle so load-balanced RPC replicas index the newly mined allowance before the server re-quotes.
+  await new Promise((r) => setTimeout(r, 350));
   return hash;
 }
 
@@ -588,6 +603,8 @@ export async function fastWalletApprovePermit2(
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false, pollingInterval: 250 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted.');
+  // Brief settle so load-balanced RPC replicas index the newly mined allowance before the server re-quotes.
+  await new Promise((r) => setTimeout(r, 350));
   return hash;
 }
 

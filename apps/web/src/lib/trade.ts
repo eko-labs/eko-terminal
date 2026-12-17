@@ -90,6 +90,8 @@ export async function approveExactToken(step: { token: string; spender: string; 
   });
   const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: target, checkReplacement: false, pollingInterval: 250 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted');
+  // Brief settle so load-balanced RPC replicas index the newly mined allowance before the server re-quotes.
+  await new Promise((r) => setTimeout(r, 350));
   return hash;
 }
 
@@ -107,6 +109,8 @@ export async function approveExactPermit2(step: { token: string; spender: string
   });
   const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: target, checkReplacement: false, pollingInterval: 250 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted');
+  // Brief settle so load-balanced RPC replicas index the newly mined allowance before the server re-quotes.
+  await new Promise((r) => setTimeout(r, 350));
   return hash;
 }
 

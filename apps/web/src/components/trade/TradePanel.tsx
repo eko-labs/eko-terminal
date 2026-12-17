@@ -273,8 +273,9 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   const key = `${side}|${sellPct}|${holding.tokens}`;
   if (pickKey.current !== key || pickPrice.current === undefined) { pickKey.current = key; pickPrice.current = display.priceUsd; }
   const bagUsd = holding.tokens !== null && pickPrice.current ? holding.tokens * pickPrice.current : null;
-  const sellUsdRaw = bagUsd === null ? NaN : bagUsd * Math.min(100, Math.max(0, sellPct)) / 100 * (sellPct >= 100 ? 1.02 : 1);
-  const sellCapped = cap !== undefined && sellUsdRaw > cap;
+  const sellShareUsd = bagUsd === null ? NaN : bagUsd * Math.min(100, Math.max(0, sellPct)) / 100;
+  const sellUsdRaw = sellShareUsd * (sellPct >= 100 ? 1.25 : 1);
+  const sellCapped = cap !== undefined && sellShareUsd > cap;
   const sellUsd = Number.isFinite(sellUsdRaw) ? Math.round(Math.min(sellUsdRaw, cap ?? Infinity) * 100) / 100 : NaN;
   const sellTokensAsked = holding.tokens === null ? NaN : sellCapped && pickPrice.current ? sellUsd / pickPrice.current : sellTokens(holding.tokens, sellPct);
   const [result, setResult] = useState<string | null>(null), [executionError, setExecutionError] = useState<string | null>(null);
