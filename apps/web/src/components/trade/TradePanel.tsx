@@ -219,11 +219,11 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
         Danger flagged · Switch to Sell 100%
       </button>
     )}
-    <p className={`tp-status${!busy && !result && block && block !== C.refused && block !== C.notTraded ? ' sr-only' : ''}`} role={block === C.refused ? 'alert' : 'status'} aria-live={block === C.refused ? 'assertive' : 'polite'}>{busy ? C.busy : result ?? block ?? (needsAck ? C.review : null)}</p>
+    <p className={`tp-status${!busy && !result && block && block !== C.refused && block !== C.notTraded ? ' sr-only' : ''}`} role={block === C.refused ? 'alert' : 'status'} aria-live={block === C.refused ? 'assertive' : 'polite'}>{busy ? (result ?? C.busy) : result ?? block ?? (needsAck ? C.review : null)}</p>
     {showVerify && <TradeWalletVerification verification={verification} fromTradeConnect={connectOpened} />}
     {!(showVerify && authBlocked) && (block === C.connect && !gate.wallet
       ? connectOpened ? <WalletButton trade /> : <button className="btn tp-submit" onClick={connect}>{C.connect}</button>
-      : block ? <button className={`btn tp-submit${working ? ' tp-working' : ''}`} disabled>{block === C.notTraded ? C.notTradedButton : working ? <><LedMatrix pattern="ring" size={14} /><Shimmer>{block}</Shimmer></> : block}</button>
+      : block ? <button className={`btn tp-submit${working ? ' tp-working' : ''}`} disabled>{block === C.notTraded ? C.notTradedButton : selling && h?.tokens === 0 && block === C.invalid ? 'No balance to sell' : working ? <><LedMatrix pattern="ring" size={14} /><Shimmer>{block}</Shimmer></> : block}</button>
       : needsAck ? <button className="btn tp-submit" disabled={busy} onClick={acknowledge}>{C.acknowledge}</button>
       : <button data-side={input.side} className={`btn tp-submit${input.side === 'buy' ? ' btn-primary' : ''}`} disabled={busy} onClick={submit}>{confirm ? C.confirm : input.side === 'buy' ? L.buy : L.sell} {selling ? `${sell!.pct}%` : buy ? amountText(buy.amount) : dollars(input.amountUsd)}</button>)}
     {snapshot.error && snapshot.error !== 'not_traded' && <button className="btn tp-retry" disabled={busy} onClick={retry}>{C.retry}</button>}

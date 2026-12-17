@@ -149,18 +149,24 @@ const publish = realtime.publish;
 pushTo = realtime.pushTo;
 alerts.deliver = (accountId, alert) => pushTo?.(accountId, 'alerts', 'alert', alert);
 
-let stopping = false, savedAt = Date.now();
+let stopping = false, savedAt = Date.now(), snapshotSaving = false;
 async function loop() {
   const pollMs = Number(env.POLL_MS ?? 2000);
   while (!stopping) {
     const started = Date.now();
     // Never before the saved coins are back in memory (the cursor is set just before they are restored).
-    // With SQLite WAL active, flush only changed rows every 15s (takes ~2-5ms); otherwise serialize JSON every 60s.
-    const saveEveryMs = snapshotDb ? 15_000 : 60_000;
-    if (tracker.cursor > 0n && Date.now() - savedAt >= saveEveryMs) { savedAt = Date.now();
+    // Persist cooperatively every 60s in small yielded batches so active coins never stall HTTP requests.
+    const saveEveryMs = 60_000;
+    if (tracker.cursor > 0n && !snapshotSaving && Date.now() - savedAt >= saveEveryMs) { savedAt = Date.now();
       if (snapshotDb) {
-        try { snapshotDb.saveCoins(tracker); if (env.PROBES_SNAPSHOT !== 'off') snapshotDb.saveProbes(edge); }
-        catch (error) { log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }); }
+        snapshotSaving = true;
+        void (async () => {
+          try {
+            await snapshotDb.saveCoinsAsync(tracker);
+            if (env.PROBES_SNAPSHOT !== 'off') await snapshotDb.saveProbesAsync(edge);
+          } catch (error) { log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }); }
+          finally { snapshotSaving = false; }
+        })();
       } else {
         void (async () => {
           if (snapshot) await snapshot.save().catch(error => log('snapshot_failed', { error: String((error as Error).message).slice(0, 160) }));

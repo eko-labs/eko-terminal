@@ -46,11 +46,25 @@ export async function siweSignIn(_chainId: number = BUILD_CHAIN_ID, expectedAddr
   const signature = await signMessage(wagmiConfig, { message, account: conn.address });
   if (!stillConnected()) throw new Error(walletChanged);
   const ref = capturedReferral();
-  await fetchParsed('/auth/siwe/verify', MeSchema, { body: { message, signature, ...(ref ? { ref } : {}) } });
+  const verifiedMe = await fetchParsed('/auth/siwe/verify', MeSchema, { body: { message, signature, ...(ref ? { ref } : {}) } });
   clearReferral();
-  await useApp.getState().refreshSession();
+  useShell.setState?.({ me: verifiedMe });
+  if (verifiedMe?.account) {
+    useApp.setState?.({
+      account: {
+        id: verifiedMe.account.id,
+        kind: verifiedMe.account.wallet ? 'wallet' : 'guest',
+        walletAddress: verifiedMe.account.wallet?.toLowerCase() ?? null,
+        displayName: null,
+        role: 'user',
+      },
+    });
+  }
+  // Fire refreshSession before reconnect (preserving ordering) without stalling the wallet verification spinner.
+  const sessionSync = Promise.resolve(useApp.getState().refreshSession()).catch(() => undefined);
   useShell.getState().realtime?.reconnect();
-  return useShell.getState().me;
+  void sessionSync;
+  return useShell.getState().me ?? verifiedMe;
 }
 
 export async function ensureChain(chainId: number) {

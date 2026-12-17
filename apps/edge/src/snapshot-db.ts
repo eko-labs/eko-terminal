@@ -204,4 +204,113 @@ export class EdgeSnapshotDb {
     });
     return { written: dirty.length, deleted: removed.length, total: aliveKeys.size };
   }
+
+  /** Cooperative async flush: yields to the HTTP event loop between coins and commits in small micro-batches
+   *  so active coins with thousands of flows never stall live /v1/me, quote, or order requests. */
+  async saveCoinsAsync(tracker: Tracker, nowSec = Math.floor(Date.now() / 1000)): Promise<{ written: number; deleted: number; total: number }> {
+    const yieldTick = () => new Promise<void>(r => setImmediate(r));
+    const entries = [...tracker.coins.entries()];
+    const aliveKeys = new Set<string>();
+    const toWrite: { key: string; stamp: string; coin: CoinState }[] = [];
+    for (const [rawKey, coin] of entries) {
+      const key = rawKey.toLowerCase();
+      aliveKeys.add(key);
+      const stamp = coinStamp(coin);
+      if (this.coinStamps.get(key) === stamp) continue;
+      toWrite.push({ key, stamp, coin });
+    }
+    const removed: string[] = [];
+    for (const key of this.coinStamps.keys()) if (!aliveKeys.has(key)) removed.push(key);
+    const cursor = tracker.cursor;
+    const cursorChanged = cursor > 0n && cursor !== this.lastCursor;
+    if (!toWrite.length && !removed.length && !cursorChanged) return { written: 0, deleted: 0, total: aliveKeys.size };
+
+    let written = 0;
+    const BATCH = 4;
+    for (let i = 0; i < toWrite.length; i += BATCH) {
+      const slice = toWrite.slice(i, i + BATCH);
+      const serialized: { key: string; stamp: string; data: string }[] = [];
+      for (const item of slice) {
+        await yieldTick();
+        serialized.push({ key: item.key, stamp: item.stamp, data: JSON.stringify(item.coin, coinReplacer) });
+      }
+      await yieldTick();
+      this.tx(() => {
+        for (const item of serialized) {
+          this.st.upsertCoin!.run(item.key, item.stamp, nowSec, item.data);
+          this.coinStamps.set(item.key, item.stamp);
+          written++;
+        }
+      });
+    }
+    if (removed.length || cursorChanged) {
+      await yieldTick();
+      this.tx(() => {
+        for (const key of removed) {
+          this.st.deleteCoin!.run(key);
+          this.coinStamps.delete(key);
+        }
+        if (cursorChanged) {
+          this.st.setState!.run('cursor', cursor.toString());
+          this.lastCursor = cursor;
+        }
+      });
+    }
+    return { written, deleted: removed.length, total: aliveKeys.size };
+  }
+
+  /** Cooperative async probe flush: yields between batches so HTTP traffic never pauses. */
+  async saveProbesAsync(source: ProbeSource, nowSec = Math.floor(Date.now() / 1000)): Promise<{ written: number; deleted: number; total: number }> {
+    const yieldTick = () => new Promise<void>(r => setImmediate(r));
+    await yieldTick();
+    const probes = source.savedProbes();
+    const aliveKeys = new Set<string>();
+    const toWrite: { key: string; stamp: string; entry: SavedProbe }[] = [];
+    for (const entry of probes) {
+      const key = entry.token.toLowerCase();
+      aliveKeys.add(key);
+      const stamp = probeStamp(entry);
+      if (this.probeStamps.get(key) === stamp) continue;
+      toWrite.push({ key, stamp, entry });
+    }
+    const removed: string[] = [];
+    for (const key of this.probeStamps.keys()) if (!aliveKeys.has(key)) removed.push(key);
+    const day = source.today?.();
+    const dayJson = day ? JSON.stringify({ day: day.day, assessed: day.assessed, honeypotsRefused: day.honeypotsRefused }) : '';
+    const dayChanged = !!dayJson && dayJson !== this.lastDayJson;
+    if (!toWrite.length && !removed.length && !dayChanged) return { written: 0, deleted: 0, total: aliveKeys.size };
+
+    let written = 0;
+    const BATCH = 10;
+    for (let i = 0; i < toWrite.length; i += BATCH) {
+      await yieldTick();
+      const serialized = toWrite.slice(i, i + BATCH).map(item => ({
+        key: item.key,
+        stamp: item.stamp,
+        data: JSON.stringify({ token: item.key, trades: item.entry.trades, probe: item.entry.probe }, probeReplacer),
+      }));
+      await yieldTick();
+      this.tx(() => {
+        for (const item of serialized) {
+          this.st.upsertProbe!.run(item.key, item.stamp, nowSec, item.data);
+          this.probeStamps.set(item.key, item.stamp);
+          written++;
+        }
+      });
+    }
+    if (removed.length || dayChanged) {
+      await yieldTick();
+      this.tx(() => {
+        for (const key of removed) {
+          this.st.deleteProbe!.run(key);
+          this.probeStamps.delete(key);
+        }
+        if (dayChanged) {
+          this.st.setState!.run('probe_day', dayJson);
+          this.lastDayJson = dayJson;
+        }
+      });
+    }
+    return { written, deleted: removed.length, total: aliveKeys.size };
+  }
 }
