@@ -109,7 +109,7 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
   verification?: TradeAdapter['verification'];
   /** Selling a share of the wallet's bag: the share, the holding read from the chain, and whether the per-trade cap
    *  cut it. Without it a sell is entered in dollars. */
-  sell?: { pct: number; changePct: (pct: string) => void; holding: Holding; symbol?: string; capped: boolean; tokens?: number };
+  sell?: { pct: number; changePct: (pct: string) => void; holding: Holding; symbol?: string; capped: boolean; tokens?: number; usd?: number };
   buy?: BuyControls;
   /** Lines features add under a buy's amount (tradeSlots.tsx), and the largest amount they call sound: buttons above it are marked. */
   amountNote?: { lines: ReactNode; limit: number | null };
@@ -180,7 +180,7 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
           <span className="tp-big tp-big-pct"><input id={amountId} className="input num" type="number" min="0" max="100" step="any" inputMode="decimal" value={Number.isFinite(sell!.pct) ? sell!.pct : ''} onChange={e => sell!.changePct(e.target.value)} /><span className="tp-unit tp-unit-end" aria-hidden="true">%</span></span>
           <div className="tp-amounts">{SELL_PRESETS.map(n => <button type="button" className="btn btn-sm" key={n} aria-pressed={sell!.pct === n} onClick={() => sell!.changePct(String(n))}>{n}%</button>)}</div>
           <p className="tp-hold">{h!.noWallet ? 'Connect a wallet to sell a share of your bag.' : h!.loading ? 'Reading your balance…' : h!.tokens === null ? 'Your balance could not be read.' : h!.tokens === 0 ? 'Your wallet holds none of this coin.'
-            : <>Selling <b>{Number.isFinite(sellShown) ? shortTokens(sellShown) : '—'}{sym}</b> ≈ <b>{Number.isFinite(input.amountUsd) ? formatUsdShort(input.amountUsd) : '—'}</b>{!q && nativeUsd && Number.isFinite(input.amountUsd) ? <> · {formatNative(usdToNative(input.amountUsd, nativeUsd))} {native}</> : null}{sell!.capped && gate.cap !== undefined ? ` · capped at ${dollars(gate.cap)} a trade` : ''}</>}</p></>
+            : (() => { const shownUsd = sell!.usd ?? input.amountUsd; return <>Selling <b>{Number.isFinite(sellShown) ? shortTokens(sellShown) : '—'}{sym}</b> ≈ <b>{Number.isFinite(shownUsd) ? formatUsdShort(shownUsd) : '—'}</b>{!q && nativeUsd && Number.isFinite(shownUsd) ? <> · {formatNative(usdToNative(shownUsd, nativeUsd))} {native}</> : null}{sell!.capped && gate.cap !== undefined ? ` · capped at ${dollars(gate.cap)} a trade` : ''}</>; })()}</p></>
         : <>{buy && <div className={`tp-quick${quickOn ? ' on' : ''}`}>
             <button type="button" role="switch" aria-checked={buy.quick} className="tp-quick-sw" onClick={() => buy.setQuick(!buy.quick)}><IconBolt size={13} aria-hidden="true" /><span>Quick buy</span><span className="tp-quick-state">{buy.quick ? 'On' : 'Off'}</span></button>
             {quickOn && <span className="tp-quick-note">A tap on an amount quotes it and opens your wallet.</span>}
@@ -221,7 +221,9 @@ export function TradePanelView({ gate, tier, phase, priceUsd, priceUnavailable, 
     )}
     <p className={`tp-status${!busy && !result && block && block !== C.refused && block !== C.notTraded ? ' sr-only' : ''}`} role={block === C.refused ? 'alert' : 'status'} aria-live={block === C.refused ? 'assertive' : 'polite'}>{busy ? (result ?? C.busy) : result ?? block ?? (needsAck ? C.review : null)}</p>
     {showVerify && <TradeWalletVerification verification={verification} fromTradeConnect={connectOpened} />}
-    {!(showVerify && authBlocked) && (block === C.connect && !gate.wallet
+    {!(showVerify && authBlocked) && (busy
+      ? <button data-side={input.side} className="btn tp-submit tp-working" disabled><LedMatrix pattern="ring" size={14} /><Shimmer>{input.side === 'buy' ? 'Buying…' : 'Selling…'}</Shimmer></button>
+      : block === C.connect && !gate.wallet
       ? connectOpened ? <WalletButton trade /> : <button className="btn tp-submit" onClick={connect}>{C.connect}</button>
       : block ? <button className={`btn tp-submit${working ? ' tp-working' : ''}`} disabled>{block === C.notTraded ? C.notTradedButton : selling && h?.tokens === 0 && block === C.invalid ? 'No balance to sell' : working ? <><LedMatrix pattern="ring" size={14} /><Shimmer>{block}</Shimmer></> : block}</button>
       : needsAck ? <button className="btn tp-submit" disabled={busy} onClick={acknowledge}>{C.acknowledge}</button>
@@ -277,6 +279,7 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   const sellUsdRaw = sellShareUsd * (sellPct >= 100 ? 1.25 : 1);
   const sellCapped = cap !== undefined && sellShareUsd > cap;
   const sellUsd = Number.isFinite(sellUsdRaw) ? Math.round(Math.min(sellUsdRaw, cap ?? Infinity) * 100) / 100 : NaN;
+  const sellDisplayUsd = Number.isFinite(sellShareUsd) ? Math.round(Math.min(sellShareUsd, cap ?? Infinity) * 100) / 100 : NaN;
   const sellTokensAsked = holding.tokens === null ? NaN : sellCapped && pickPrice.current ? sellUsd / pickPrice.current : sellTokens(holding.tokens, sellPct);
   const [result, setResult] = useState<string | null>(null), [executionError, setExecutionError] = useState<string | null>(null);
   const [review, setReview] = useState<QuoteSnapshot | null>(null), [confirm, setConfirm] = useState(false), [lastOrder, setLastOrder] = useState<string | null>(null);
@@ -384,6 +387,6 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
     pnl={pnl}
     emergencyExit={() => { reset(); setQuickPending(null); setQuickMsg(null); setSellPct(100); setSide('sell'); }}
     changeSide={v => { reset(); setQuickPending(null); setQuickMsg(null); setSide(v); }} changeAmount={v => { reset(); setQuickPending(null); setQuickMsg(null); setAmount(v === '' ? NaN : Number(v)); }} changeSlippage={v => { reset(); setSlippage(v === '' ? NaN : Math.round(Number(v) * 100)); }}
-    sell={{ pct: sellPct, changePct: v => { reset(); setSellPct(v === '' ? NaN : Math.min(100, Math.max(0, Number(v)))); }, holding, capped: sellCapped, tokens: sellTokensAsked, ...(symbol ? { symbol } : {}) }} buy={buy}
+    sell={{ pct: sellPct, changePct: v => { reset(); setSellPct(v === '' ? NaN : Math.min(100, Math.max(0, Number(v)))); }, holding, capped: sellCapped, tokens: sellTokensAsked, usd: sellDisplayUsd, ...(symbol ? { symbol } : {}) }} buy={buy}
     acknowledge={() => { setResult(null); if (review) setReview({ ...review, acknowledged: [...new Set(review.quote!.guard.checks.filter(c => c.status === 'warn').map(c => c.code))] }); else quote.acknowledge(); }} submit={() => void submit()} retry={() => { reset(); quote.refresh(); }} /></div>;
 }
