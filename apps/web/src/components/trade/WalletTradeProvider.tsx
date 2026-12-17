@@ -119,7 +119,7 @@ export function WalletTradeProvider() {
         flow.reconcile(order);
       } catch { /* next poll or WS push retries */ }
     };
-    const timer = window.setInterval(() => void poll(), 2500);
+    const timer = window.setInterval(() => void poll(), 1000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [pendingOrderId, flow, identity]);
   const verifyFast = async () => {

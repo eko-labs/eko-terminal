@@ -80,7 +80,7 @@ export function createApi(base = API_BASE, transport: FetchTransport = (url, ini
         await control.admission(signal);
         return read();
       }
-    }, opts.signal, session ? 0 : market ? MARKET_SPACING_MS : 1000);
+    }, opts.signal, session || quote ? 0 : market ? MARKET_SPACING_MS : 1000);
   }
   return {
     request,

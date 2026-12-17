@@ -117,6 +117,14 @@ export class Trading {
 
   private readonly anonShared = new Map<string, { quote: TradeQuote; at: number }>();
   private readonly anonPending = new Map<string, Promise<TradeQuote>>();
+  private cachedGas: { price: bigint; at: number } | null = null;
+  private async gasPrice(rpc: Rpc): Promise<bigint> {
+    const now = this.now();
+    if (this.cachedGas && now - this.cachedGas.at < 5_000) return this.cachedGas.price;
+    const price = BigInt(await rpc.request({ method: 'eth_gasPrice', params: [] }) as Hex);
+    this.cachedGas = { price, at: now };
+    return price;
+  }
   async quote(input: TradeQuoteRequest, wallet: Address | null, clientKey?: string): Promise<TradeQuote> {
     if (wallet) return this.quoteFresh(input, wallet);
     if (clientKey !== undefined && !this.anonIpQuotes(clientKey))
@@ -155,34 +163,35 @@ export class Trading {
     }
     if (amountIn <= 0n) throw Object.assign(new Error(buy ? 'Amount too small.' : 'Nothing to sell.'), { code: 'amount_out_of_range', status: 400 });
     const rpc = wallet ? this.d.rpc : this.anonRpc;
-    const q = await venue.quote(rpc, route, input.side, amountIn)
-      // A venue's own refusal (a closed curve, a buy that would complete it) keeps its code and words; anything else is a failed quote.
-      .catch((error: unknown) => { throw (error as { status?: number }).status ? error : Object.assign(new Error('The pool would not quote this trade.'), { code: 'quote_failed', status: 409 }); });
-    const expectedOut = q.expectedOut, gas = q.gas ?? DEFAULT_SWAP_GAS;
-    const minOut = (expectedOut * BigInt(10_000 - slippage)) / 10_000n;
-    // Price impact against the last trade's price: what the quote pays per token versus the market (unless the route's own quoter measured it).
-    const execPrice = buy ? Number(amountIn) / Math.max(1, Number(expectedOut)) : Number(expectedOut) / Math.max(1, Number(amountIn));
-    const impactBps = q.priceImpactBps ?? (priceHype > 0 ? Math.max(0, Math.round((buy ? execPrice / priceHype - 1 : 1 - execPrice / priceHype) * 10_000)) : 0);
-    const gasPrice = BigInt(await rpc.request({ method: 'eth_gasPrice', params: [] }) as Hex);
-    const checks = this.guard(a, impactBps, buy);
-    const decision = checks.some(c => c.status === 'refuse') ? 'refuse' : checks.some(c => c.status === 'warn') ? 'warn' : 'allow';
-    // The approvals the call needs, less those the wallet already gave. The web app refuses a Permit2 allowance that lasts
-    // over 30 minutes; 25 leaves room for clock drift.
     const expiry = Math.floor(this.now() / 1000) + 1500;
-    const approvals: TradeQuote['approvals'] = [];
-    for (const need of venue.approvals(route, input.side, amountIn, expiry)) {
-      if (need.kind === 'erc20') {
-        const given = wallet ? BigInt(await this.call(need.token, encodeFunctionData({ abi: erc20Abi, functionName: 'allowance', args: [wallet, need.spender] }))) : 0n;
-        if (given < amountIn) approvals.push({ token: need.token, spender: need.spender, amount: need.amount, kind: 'erc20' });
-      } else {
+    const neededApprovals = venue.approvals(route, input.side, amountIn, expiry);
+    // Run the pool quote, gas price read, and allowance checks concurrently instead of sequentially.
+    const [q, gasPrice, approvalChecks] = await Promise.all([
+      venue.quote(rpc, route, input.side, amountIn)
+        // A venue's own refusal (a closed curve, a buy that would complete it) keeps its code and words; anything else is a failed quote.
+        .catch((error: unknown) => { throw (error as { status?: number }).status ? error : Object.assign(new Error('The pool would not quote this trade.'), { code: 'quote_failed', status: 409 }); }),
+      this.gasPrice(rpc),
+      Promise.all(neededApprovals.map(async (need): Promise<TradeQuote['approvals'][number] | null> => {
+        if (need.kind === 'erc20') {
+          const given = wallet ? BigInt(await this.call(need.token, encodeFunctionData({ abi: erc20Abi, functionName: 'allowance', args: [wallet, need.spender] }))) : 0n;
+          return given < amountIn ? { token: need.token, spender: need.spender, amount: need.amount, kind: 'erc20' } : null;
+        }
         let ok = false;
         if (wallet) {
           const [amt, exp] = decodeFunctionResult({ abi: permit2Abi, functionName: 'allowance', data: await this.call(venue.permit2, encodeFunctionData({ abi: permit2Abi, functionName: 'allowance', args: [wallet, need.token, need.spender] })) });
           ok = amt >= amountIn && exp > Math.floor(this.now() / 1000) + 120;
         }
-        if (!ok) approvals.push({ token: need.token, spender: need.spender, amount: need.amount, kind: 'permit2', expiration: need.expiration });
-      }
-    }
+        return ok ? null : { token: need.token, spender: need.spender, amount: need.amount, kind: 'permit2', expiration: need.expiration };
+      })),
+    ]);
+    const expectedOut = q.expectedOut, gas = q.gas ?? DEFAULT_SWAP_GAS;
+    const minOut = (expectedOut * BigInt(10_000 - slippage)) / 10_000n;
+    // Price impact against the last trade's price: what the quote pays per token versus the market (unless the route's own quoter measured it).
+    const execPrice = buy ? Number(amountIn) / Math.max(1, Number(expectedOut)) : Number(expectedOut) / Math.max(1, Number(amountIn));
+    const impactBps = q.priceImpactBps ?? (priceHype > 0 ? Math.max(0, Math.round((buy ? execPrice / priceHype - 1 : 1 - execPrice / priceHype) * 10_000)) : 0);
+    const checks = this.guard(a, impactBps, buy);
+    const decision = checks.some(c => c.status === 'refuse') ? 'refuse' : checks.some(c => c.status === 'warn') ? 'warn' : 'allow';
+    const approvals: TradeQuote['approvals'] = approvalChecks.filter((x): x is TradeQuote['approvals'][number] => x !== null);
     const id = `q_${randomBytes(10).toString('hex')}`;
     const quote: TradeQuote = {
       id, coin: coin.token, side: input.side, amountUsd: input.amountUsd, binding: decision !== 'refuse', ...(wallet ? { account: wallet } : {}),
@@ -280,7 +289,25 @@ export class Trading {
   submitted(accountId: string, id: string, txHash: string): TradeOrder | null {
     if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw Object.assign(new Error('Bad transaction hash.'), { code: 'bad_request', status: 400 });
     this.d.db.prepare(`UPDATE orders SET status = 'submitted', tx_hash = ?, updated_at = ? WHERE id = ? AND account_id = ? AND status IN ('awaiting_signature','submitted')`).run(txHash.toLowerCase(), Math.floor(this.now() / 1000), id, accountId);
-    return this.emit(accountId, id);
+    const order = this.emit(accountId, id);
+    if (order?.status === 'submitted') this.scheduleFastReconcile(accountId, id);
+    return order;
+  }
+  /** Fast sub-second receipt probes right after submission (L2 blocks confirm in ~250ms, no need to wait 2-5s for the tick loop). */
+  private scheduleFastReconcile(accountId: string, id: string) {
+    const delays = [350, 900, 1800];
+    const step = (idx: number) => {
+      if (idx >= delays.length) return;
+      const t = setTimeout(() => {
+        try {
+          const r = this.d.db.prepare(`SELECT * FROM orders WHERE id = ? AND account_id = ? AND status = 'submitted' AND tx_hash IS NOT NULL`).get(id, accountId) as Record<string, string | number | null> | undefined;
+          if (!r) return;
+          void this.reconcileOne(r, Math.floor(this.now() / 1000)).then((settled) => { if (!settled) step(idx + 1); }).catch(() => step(idx + 1));
+        } catch { /* db may have closed in short-lived tests */ }
+      }, delays[idx]!);
+      t.unref?.();
+    };
+    step(0);
   }
   rejected(accountId: string, id: string, code: string): TradeOrder | null {
     this.d.db.prepare(`UPDATE orders SET status = 'rejected', error_code = ?, updated_at = ? WHERE id = ? AND account_id = ? AND status = 'awaiting_signature'`).run(code === 'user_rejected' ? code : 'signing_failed', Math.floor(this.now() / 1000), id, accountId);
@@ -296,31 +323,34 @@ export class Trading {
     const t = Math.floor(this.now() / 1000);
     this.d.db.prepare(`UPDATE orders SET status = 'expired', updated_at = ? WHERE status = 'awaiting_signature' AND created_at < ?`).run(t, t - 600);
     const open = this.d.db.prepare(`SELECT * FROM orders WHERE status = 'submitted' AND tx_hash IS NOT NULL ORDER BY updated_at LIMIT 20`).all() as Record<string, string | number | null>[];
-    for (const r of open) {
-      // A receipt check that could not run (busy, RPC error) is skipped, never read as "not mined".
-      let unread = false;
-      const receipt = await (this.d.receiptRpc ?? this.d.rpc).request({ method: 'eth_getTransactionReceipt', params: [r.tx_hash] }).catch(() => { unread = true; return null; }) as SwapReceipt | null;
-      if (unread) continue;
-      if (!receipt) { if (Number(r.updated_at) < t - 900) this.d.db.prepare(`UPDATE orders SET status = 'failed', error_code = 'not_mined', updated_at = ? WHERE id = ?`).run(t, r.id); continue; }
-      const wallet = String(r.wallet), coin = getAddress(String(r.coin)), side = r.side as 'buy' | 'sell';
-      // Orders from before routes were stored were all Elysium v4 swaps, whose receipts are read by the coin alone.
-      const route = (r.route ? JSON.parse(String(r.route)) : { kind: 'v4', key: { currency0: zeroAddress, currency1: coin, fee: 0, tickSpacing: 0, hooks: zeroAddress }, token: coin }) as TradeRoute;
-      let fill: { filledIn?: bigint; filledOut?: bigint } | null = null;
-      try { fill = this.chain.trade.fill(receipt, route, side, getAddress(wallet)); } catch { fill = null; }
-      let filledIn: string | null = fill?.filledIn?.toString() ?? null, filledOut: string | null = fill?.filledOut?.toString() ?? null;
-      const ok = receipt.status === '0x1';
-      // The pool's Swap amount is before the launchpad's fee (Montra takes it from the HYPE side, both ways). Record what the
-      // wallet paid and got: a buy pays exactly the transaction's value; a sell's native coin is the wallet's balance change.
-      if (ok && side === 'buy') filledIn = String(r.amount_in);
-      if (ok && side === 'sell' && filledOut) {
-        const got = await this.received(wallet as Address, receipt, BigInt(filledOut));
-        // Balances not readable (busy, RPC error): settle on a later pass; after a minute, record the pool's amount.
-        if (got === null && Number(r.updated_at) > t - 60) continue;
-        if (got !== null) filledOut = got.toString();
-      }
-      this.d.db.prepare(`UPDATE orders SET status = ?, filled_in = ?, filled_out = ?, error_code = ?, updated_at = ? WHERE id = ?`).run(ok ? 'confirmed' : 'failed', filledIn, filledOut, ok ? null : 'reverted', t, r.id);
-      this.emit(String(r.account_id), String(r.id));
+    for (const r of open) await this.reconcileOne(r, t);
+  }
+
+  private async reconcileOne(r: Record<string, string | number | null>, t: number): Promise<boolean> {
+    // A receipt check that could not run (busy, RPC error) is skipped, never read as "not mined".
+    let unread = false;
+    const receipt = await (this.d.receiptRpc ?? this.d.rpc).request({ method: 'eth_getTransactionReceipt', params: [r.tx_hash] }).catch(() => { unread = true; return null; }) as SwapReceipt | null;
+    if (unread) return false;
+    if (!receipt) { if (Number(r.updated_at) < t - 900) { this.d.db.prepare(`UPDATE orders SET status = 'failed', error_code = 'not_mined', updated_at = ? WHERE id = ? AND status = 'submitted'`).run(t, r.id); return true; } return false; }
+    const wallet = String(r.wallet), coin = getAddress(String(r.coin)), side = r.side as 'buy' | 'sell';
+    // Orders from before routes were stored were all Elysium v4 swaps, whose receipts are read by the coin alone.
+    const route = (r.route ? JSON.parse(String(r.route)) : { kind: 'v4', key: { currency0: zeroAddress, currency1: coin, fee: 0, tickSpacing: 0, hooks: zeroAddress }, token: coin }) as TradeRoute;
+    let fill: { filledIn?: bigint; filledOut?: bigint } | null = null;
+    try { fill = this.chain.trade.fill(receipt, route, side, getAddress(wallet)); } catch { fill = null; }
+    let filledIn: string | null = fill?.filledIn?.toString() ?? null, filledOut: string | null = fill?.filledOut?.toString() ?? null;
+    const ok = receipt.status === '0x1';
+    // The pool's Swap amount is before the launchpad's fee (Montra takes it from the HYPE side, both ways). Record what the
+    // wallet paid and got: a buy pays exactly the transaction's value; a sell's native coin is the wallet's balance change.
+    if (ok && side === 'buy') filledIn = String(r.amount_in);
+    if (ok && side === 'sell' && filledOut) {
+      const got = await this.received(wallet as Address, receipt, BigInt(filledOut));
+      // Balances not readable (busy, RPC error): settle on a later pass; after a minute, record the pool's amount.
+      if (got === null && Number(r.updated_at) > t - 60) return false;
+      if (got !== null) filledOut = got.toString();
     }
+    const upd = this.d.db.prepare(`UPDATE orders SET status = ?, filled_in = ?, filled_out = ?, error_code = ?, updated_at = ? WHERE id = ? AND status = 'submitted'`).run(ok ? 'confirmed' : 'failed', filledIn, filledOut, ok ? null : 'reverted', t, r.id);
+    if (Number(upd.changes) > 0) this.emit(String(r.account_id), String(r.id));
+    return true;
   }
 
   /** The native coin a sell paid the wallet: its balance change over the block plus the gas it spent. The pool's amount when the change

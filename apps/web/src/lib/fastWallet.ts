@@ -557,7 +557,7 @@ export async function fastWalletApproveToken(
     args: [step.spender as Address, BigInt(step.amount)],
   });
 
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false, pollingInterval: 1_000 });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false, pollingInterval: 250 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted.');
   return hash;
 }
@@ -586,7 +586,7 @@ export async function fastWalletApprovePermit2(
     args: [step.token as Address, step.spender as Address, BigInt(step.amount), step.expiration],
   });
 
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false, pollingInterval: 1_000 });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, checkReplacement: false, pollingInterval: 250 });
   if (receipt.status !== 'success') throw new Error('Approval transaction reverted.');
   return hash;
 }
