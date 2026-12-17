@@ -370,6 +370,11 @@ export function TradePanel({ coin, stale = false, visible = true, sideRequest, a
   };
   const feedback = execution.adapter?.feedback;
   const feedbackMatches = feedback?.order?.coin.toLowerCase() === coin.toLowerCase() && (!lastOrder || lastOrder === feedback.order.id);
+  const confirmedOrderId = feedbackMatches && feedback?.order?.status === 'confirmed' ? feedback.order.id : null;
+  useEffect(() => {
+    if (!confirmedOrderId) return;
+    setHeldAt(n => n + 1);
+  }, [confirmedOrderId]);
   const displayedResult = feedbackMatches && feedback?.order && ['confirmed', 'failed', 'rejected', 'expired'].includes(feedback.order.status) ? feedback.message : result ?? (feedbackMatches || !feedback?.order ? feedback?.message : null);
   // TODO(spec): CA-9 has no venue-link allowlist or per-wallet cap field. Do not trust quote.route.linkOut or parse caps from server prose; display the configured cap and current refusal.
   const modeSwitch = modes.length > 0 && <div className="tp-modes" role="radiogroup" aria-label="Trade with">{[null, ...modes.map(m => m.label)].map(l => <button type="button" role="radio" key={l ?? 'real'} aria-checked={modeLabel === l} onClick={() => setModeLabel(l)}>{l ?? 'Real'}</button>)}</div>;

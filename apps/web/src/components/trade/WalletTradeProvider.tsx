@@ -104,6 +104,24 @@ export function WalletTradeProvider() {
       const { rows } = await guardedOrderHistory(); rows.forEach(receive); await flow.recover();
     });
   }, [realtime, flow, identity]);
+  // Belt-and-suspenders: if an order is submitted and a WS push is missed during reconnect, poll its
+  // server receipt every 2.5s until it reaches a terminal state so the TradePanel never hangs on "Submitted".
+  const pendingOrderId = feedback?.identity === identity && feedback.order?.status === 'submitted' ? feedback.order.id : null;
+  useEffect(() => {
+    if (!pendingOrderId) return;
+    let cancelled = false;
+    let ticks = 0;
+    const poll = async () => {
+      if (cancelled || ticks++ >= 30) return;
+      try {
+        const order = await guardedTradeClient.detail(pendingOrderId);
+        if (cancelled || identity !== liveIdentity()) return;
+        flow.reconcile(order);
+      } catch { /* next poll or WS push retries */ }
+    };
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [pendingOrderId, flow, identity]);
   const verifyFast = async () => {
     setFastVerifying(true); setFastVerifyError(null);
     try { await fastWalletSiweSignIn(BUILD_CHAIN_ID); }

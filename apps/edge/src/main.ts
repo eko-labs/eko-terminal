@@ -136,7 +136,7 @@ const accounts = store && env.ACCOUNTS !== 'off' ? new AccountStore(store.db) : 
 const maxTradeUsd = Number(env.MAX_TRADE_USD ?? 250);
 let pushTo: ((accountId: string, ch: string, kind: string, data: unknown) => void) | null = null;
 const trading = accounts && env.TRADING !== 'off' ? new Trading({ db: store!.db, rpc: tradeRpc(rpc), receiptRpc: budgetedRpc(rpc, { perMin: 60, inFlight: 4 }), chain, coin: (a) => tracker.coin(a), assess: (c) => edge.fresh(c), hypeUsd: () => hype.latest, maxTradeUsd,
-  onOrder: (accountId, order) => pushTo?.(accountId, 'orders', 'order', { order }) }) : null;
+  onOrder: (accountId, order) => pushTo?.(accountId, 'orders', 'order', order) }) : null;
 if (flags.unknown.length) log('flags_unknown', { names: flags.unknown });
 const features = await loadFeatures(flags.on);
 const alerts = new AlertInbox();
