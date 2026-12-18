@@ -37,7 +37,8 @@ const BAD = new Set(['rugged', 'honeypot', 'dumped']);
 export function countLiveHoneypots(store: HistoryStore, edge: Edge, extraSql = ''): number {
   return store.query<{ token: string }>(`SELECT token FROM launches WHERE source = 'live' AND level = 'danger' AND matches LIKE '%"honeypot","level":"danger"%' ${extraSql}`)
     .filter(r => {
-      const a = edge.assessment(r.token);
+      // Read the already-judged cached verdict when present so list totals never synchronously re-judge 150+ coins.
+      const a = edge.cachedAssessment(r.token) ?? edge.assessment(r.token);
       return !a || a.verdict.playbooks.some(x => x.id === 'honeypot' && x.level === 'danger');
     }).length;
 }

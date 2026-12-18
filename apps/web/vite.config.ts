@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import { pwa } from './build/pwa';
@@ -62,33 +63,52 @@ const precompress = (): Plugin => {
 // the page's for the busiest routes.
 const PRELOAD_PAGES: [RegExp, string][] = [[/^\/radar$/, '/src/pages/terminal/Radar.tsx'], [/^\/coin\//, '/src/pages/terminal/Coin.tsx'],
   [/^\/pairs$/, '/src/pages/terminal/Pairs.tsx'], [/^\/feed$/, '/src/pages/terminal/Feed.tsx']];
-const shellPreload = (): Plugin => ({ name: 'eko-shell-preload', apply: 'build', enforce: 'post', transformIndexHtml: { order: 'post', handler(_html, ctx) {
-  const bundle = ctx.bundle;
-  if (!bundle) return;
-  const chunks = Object.values(bundle).filter(c => c.type === 'chunk');
-  const facade = (module: string) => chunks.find(c => c.facadeModuleId?.endsWith(module));
-  const entry = chunks.find(c => c.isEntry), shell = facade('/src/TerminalApp.tsx');
-  if (!entry || !shell) throw new Error('shell preload: entry or TerminalApp chunk not found');
-  const byName = new Map(chunks.map(c => [c.fileName, c]));
-  const closure = (file: string, seen = new Set<string>()): Set<string> => { if (!seen.has(file)) { seen.add(file); byName.get(file)?.imports.forEach(f => closure(f, seen)); } return seen; };
-  const loaded = closure(entry.fileName);
-  // [rel, href] pairs for a chunk's static closure (JS as modulepreload, its CSS as a style preload), minus `skip`.
-  const links = (file: string, skip: Set<string>) => {
-    const js = [...closure(file)].filter(f => !skip.has(f));
-    const css = [...new Set(js.flatMap(f => [...(byName.get(f)?.viteMetadata?.importedCss ?? [])]))];
-    return [...js.map(f => ['modulepreload', `/${f}`]), ...css.map(f => ['preload', `/${f}`])];
+const shellPreload = (): Plugin => {
+  let outDir = '';
+  let emitted: { fileName: string; source: string } | null = null;
+  return {
+    name: 'eko-shell-preload', apply: 'build', enforce: 'post',
+    configResolved(config) { outDir = path.resolve(config.root, config.build.outDir); },
+    transformIndexHtml: { order: 'post', handler(_html, ctx) {
+      const bundle = ctx.bundle;
+      if (!bundle) return;
+      const chunks = Object.values(bundle).filter(c => c.type === 'chunk');
+      const facade = (module: string) => chunks.find(c => c.facadeModuleId?.endsWith(module));
+      const entry = chunks.find(c => c.isEntry), shell = facade('/src/TerminalApp.tsx');
+      if (!entry || !shell) throw new Error('shell preload: entry or TerminalApp chunk not found');
+      const byName = new Map(chunks.map(c => [c.fileName, c]));
+      const closure = (file: string, seen = new Set<string>()): Set<string> => { if (!seen.has(file)) { seen.add(file); byName.get(file)?.imports.forEach(f => closure(f, seen)); } return seen; };
+      const loaded = closure(entry.fileName);
+      // [rel, href] pairs for a chunk's static closure (JS as modulepreload, its CSS as a style preload), minus `skip`.
+      const links = (file: string, skip: Set<string>) => {
+        const js = [...closure(file)].filter(f => !skip.has(f));
+        const css = [...new Set(js.flatMap(f => [...(byName.get(f)?.viteMetadata?.importedCss ?? [])]))];
+        return [...js.map(f => ['modulepreload', `/${f}`]), ...css.map(f => ['preload', `/${f}`])];
+      };
+      const shellSkip = new Set([...loaded, ...closure(shell.fileName)]);
+      const pages = PRELOAD_PAGES.map(([pattern, module]) => {
+        const page = facade(module);
+        if (!page) throw new Error(`shell preload: no chunk for ${module}`);
+        return [pattern.source, links(page.fileName, shellSkip)];
+      });
+      const scan = facade('/src/pages/scan/Landing.tsx');
+      if (!scan) throw new Error('shell preload: no chunk for the Scan landing');
+      const data = JSON.stringify({ scan: links(scan.fileName, loaded), shell: links(shell.fileName, loaded), pages });
+      const source = `(()=>{const p=location.pathname,d=${data},all=/^\\/(scan)?$/.test(p)?d.scan:[...d.shell];if(all!==d.scan)for(const[s,l]of d.pages)if(new RegExp(s).test(p))all.push(...l);for(const[r,h]of all){const l=document.createElement('link');l.rel=r;l.href=h;l.crossOrigin='';if(r==='preload')l.as='style';document.head.append(l)}})();`;
+      // External hashed asset so strict CSP (`script-src 'self'`) never blocks preloading.
+      const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
+      const fileName = `assets/preload-${hash}.js`;
+      emitted = { fileName, source };
+      return [{ tag: 'script', attrs: { src: `/${fileName}` }, injectTo: 'head' }];
+    } },
+    closeBundle() {
+      if (!emitted || !outDir) return;
+      const target = path.join(outDir, emitted.fileName);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, emitted.source);
+    },
   };
-  const shellSkip = new Set([...loaded, ...closure(shell.fileName)]);
-  const pages = PRELOAD_PAGES.map(([pattern, module]) => {
-    const page = facade(module);
-    if (!page) throw new Error(`shell preload: no chunk for ${module}`);
-    return [pattern.source, links(page.fileName, shellSkip)];
-  });
-  const scan = facade('/src/pages/scan/Landing.tsx');
-  if (!scan) throw new Error('shell preload: no chunk for the Scan landing');
-  const data = JSON.stringify({ scan: links(scan.fileName, loaded), shell: links(shell.fileName, loaded), pages });
-  return [{ tag: 'script', injectTo: 'head', children: `(()=>{const p=location.pathname,d=${data},all=/^\\/(scan)?$/.test(p)?d.scan:[...d.shell];if(all!==d.scan)for(const[s,l]of d.pages)if(new RegExp(s).test(p))all.push(...l);for(const[r,h]of all){const l=document.createElement('link');l.rel=r;l.href=h;l.crossOrigin='';if(r==='preload')l.as='style';document.head.append(l)}})()` }];
-} } });
+};
 const landing = (): Plugin => ({ name: 'eko-landing', configureServer: (s) => { s.middlewares.use(serveLanding()); }, configurePreviewServer: (s) => { s.middlewares.use(serveLanding()); } });
 
 const api = process.env.EKO_API ?? 'http://localhost:8710';

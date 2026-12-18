@@ -180,6 +180,9 @@ export async function registerRealtime(
   const pairsPrev = new Map<string, { address: Address; column: PairRow['column']; fp: string }>();
   let lastRadarAt = -Infinity;
   let lastPairsAt = -Infinity;
+  let radarBusy = false;
+  let pairsBusy = false;
+  const yieldTick = () => new Promise<void>(r => setImmediate(r));
   const coinSubs = new Map<string, Set<WebSocket>>();
   const flowSubs = new Map<string, Set<WebSocket>>();
   const coinState = new Map<string, CoinCursor>();
@@ -335,17 +338,17 @@ export async function registerRealtime(
       if (radarPrev.size > 0 || lastRadarAt !== -Infinity) { radarPrev.clear(); lastRadarAt = -Infinity; }
       return;
     }
-    if (nowMs - lastRadarAt < deltaThrottleMs) return;
+    if (radarBusy || nowMs - lastRadarAt < deltaThrottleMs) return;
     lastRadarAt = nowMs;
     const ctx = edge.ctx();
     const top = rankCoins(edge.tracker.coins.values(), ctx.nowSec).slice(0, RADAR_LIMIT);
     const active = new Set<string>();
     let upserts = 0;
-    for (let i = 0; i < top.length; i++) {
+    const processOne = (i: number) => {
       const c = top[i]!;
       const key = c.token.toLowerCase();
       active.add(key);
-      if (upserts >= MAX_UPSERTS_PER_TICK) continue;
+      if (upserts >= MAX_UPSERTS_PER_TICK) return;
       const row = radarRow(c, edge.assessment(c.token), ctx, i + 1);
       const fp = radarFingerprint(row, c, usdBucket(ctx.hypeUsd));
       const prev = radarPrev.get(key);
@@ -354,12 +357,30 @@ export async function registerRealtime(
         radarPrev.set(key, { address: row.address, fp });
         broadcast(subs, { t: 'ev', ch: 'radar', seq: nextSeq('radar'), ts: nowMs, kind: 'row_upsert', data: row });
       }
+    };
+    const finish = () => {
+      for (const [key, prev] of radarPrev) {
+        if (active.has(key)) continue;
+        radarPrev.delete(key);
+        broadcast(subs, { t: 'ev', ch: 'radar', seq: nextSeq('radar'), ts: nowMs, kind: 'row_remove', data: { address: prev.address } });
+      }
+    };
+    const SYNC_CHUNK = 12;
+    if (top.length <= SYNC_CHUNK) {
+      for (let i = 0; i < top.length; i++) processOne(i);
+      finish();
+      return;
     }
-    for (const [key, prev] of radarPrev) {
-      if (active.has(key)) continue;
-      radarPrev.delete(key);
-      broadcast(subs, { t: 'ev', ch: 'radar', seq: nextSeq('radar'), ts: nowMs, kind: 'row_remove', data: { address: prev.address } });
-    }
+    radarBusy = true;
+    void (async () => {
+      try {
+        for (let i = 0; i < top.length; i++) {
+          if (i > 0 && i % SYNC_CHUNK === 0) await yieldTick();
+          processOne(i);
+        }
+        finish();
+      } finally { radarBusy = false; }
+    })();
   }
 
   function publishPairs(nowMs: number) {
@@ -368,7 +389,7 @@ export async function registerRealtime(
       if (pairsPrev.size > 0 || lastPairsAt !== -Infinity) { pairsPrev.clear(); lastPairsAt = -Infinity; }
       return;
     }
-    if (nowMs - lastPairsAt < deltaThrottleMs) return;
+    if (pairsBusy || nowMs - lastPairsAt < deltaThrottleMs) return;
     lastPairsAt = nowMs;
     const ctx = edge.ctx();
     const buckets: Record<PairRow['column'], CoinState[]> = { new: [], near_grad: [], migrated: [] };
@@ -376,33 +397,50 @@ export async function registerRealtime(
     buckets.new.sort((a, b) => b.ts - a.ts);
     buckets.near_grad.sort((a, b) => (progressBps(b, ctx) ?? 0) - (progressBps(a, ctx) ?? 0) || b.ts - a.ts);
     buckets.migrated.sort((a, b) => (b.graduatedTs ?? b.ts) - (a.graduatedTs ?? a.ts));
+    const ordered: CoinState[] = [];
+    for (const col of PAIR_COLUMNS) ordered.push(...buckets[col].slice(0, PAIRS_PER_COL));
     const active = new Set<string>();
     let upserts = 0;
-    for (const col of PAIR_COLUMNS) {
-      const picked = buckets[col].slice(0, PAIRS_PER_COL);
-      for (const c of picked) {
-        const key = c.token.toLowerCase();
-        active.add(key);
-        if (upserts >= MAX_UPSERTS_PER_TICK) continue;
-        const row = pairRow(c, edge.assessment(c.token), ctx);
-        const fp = pairFingerprint(row, c, usdBucket(ctx.hypeUsd));
-        const prev = pairsPrev.get(key);
-        if (!prev || prev.column !== row.column || prev.fp !== fp) {
-          upserts++;
-          const movedFrom = prev && prev.column !== row.column ? prev.column : null;
-          pairsPrev.set(key, { address: row.address, column: row.column, fp });
-          broadcast(subs, { t: 'ev', ch: 'pairs', seq: nextSeq('pairs'), ts: nowMs, kind: 'pair_upsert', data: row });
-          if (movedFrom) {
-            broadcast(subs, { t: 'ev', ch: 'pairs', seq: nextSeq('pairs'), ts: nowMs, kind: 'pair_remove', data: { address: row.address, column: movedFrom } });
-          }
+    const processOne = (c: CoinState) => {
+      const key = c.token.toLowerCase();
+      active.add(key);
+      if (upserts >= MAX_UPSERTS_PER_TICK) return;
+      const row = pairRow(c, edge.assessment(c.token), ctx);
+      const fp = pairFingerprint(row, c, usdBucket(ctx.hypeUsd));
+      const prev = pairsPrev.get(key);
+      if (!prev || prev.column !== row.column || prev.fp !== fp) {
+        upserts++;
+        const movedFrom = prev && prev.column !== row.column ? prev.column : null;
+        pairsPrev.set(key, { address: row.address, column: row.column, fp });
+        broadcast(subs, { t: 'ev', ch: 'pairs', seq: nextSeq('pairs'), ts: nowMs, kind: 'pair_upsert', data: row });
+        if (movedFrom) {
+          broadcast(subs, { t: 'ev', ch: 'pairs', seq: nextSeq('pairs'), ts: nowMs, kind: 'pair_remove', data: { address: row.address, column: movedFrom } });
         }
       }
+    };
+    const finish = () => {
+      for (const [key, prev] of pairsPrev) {
+        if (active.has(key)) continue;
+        pairsPrev.delete(key);
+        broadcast(subs, { t: 'ev', ch: 'pairs', seq: nextSeq('pairs'), ts: nowMs, kind: 'pair_remove', data: { address: prev.address, column: prev.column } });
+      }
+    };
+    const SYNC_CHUNK = 12;
+    if (ordered.length <= SYNC_CHUNK) {
+      for (const c of ordered) processOne(c);
+      finish();
+      return;
     }
-    for (const [key, prev] of pairsPrev) {
-      if (active.has(key)) continue;
-      pairsPrev.delete(key);
-      broadcast(subs, { t: 'ev', ch: 'pairs', seq: nextSeq('pairs'), ts: nowMs, kind: 'pair_remove', data: { address: prev.address, column: prev.column } });
-    }
+    pairsBusy = true;
+    void (async () => {
+      try {
+        for (let i = 0; i < ordered.length; i++) {
+          if (i > 0 && i % SYNC_CHUNK === 0) await yieldTick();
+          processOne(ordered[i]!);
+        }
+        finish();
+      } finally { pairsBusy = false; }
+    })();
   }
 
   function publishCoins(nowMs: number) {

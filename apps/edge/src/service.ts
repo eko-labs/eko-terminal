@@ -419,6 +419,10 @@ export class Edge {
     return n;
   }
 
+  /** The last computed assessment for a coin without recomputing playbooks (fast O(1) read for counts/totals). */
+  cachedAssessment(token: string): Assessment | undefined {
+    return this.judged.get(token.toLowerCase())?.a;
+  }
   /** The level from the coin's last computed verdict, without recomputing it (for counts over every coin). */
   cachedLevel(token: string): string {
     return this.judged.get(token.toLowerCase())?.a.verdict.level ?? 'pending';

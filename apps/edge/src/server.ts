@@ -136,10 +136,24 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
   // verdicts are due. So it is shared and built cooperatively: a list under RADAR_FRESH_MS old is served as is; an
   // older one, up to RADAR_STALE_MS, is served at once while one background rebuild runs; only a missing or very old
   // list is awaited by API visitors (landing "/" never blocks).
-  const RADAR_FRESH_MS = 3_000, RADAR_STALE_MS = 60_000;
+  const RADAR_FRESH_MS = 6_000, RADAR_STALE_MS = 60_000;
+  const TOTALS_CACHE_MS = 30_000;
   type RadarBody = { rows: RadarRow[]; cursor: null; delayedSec: number; totals: { coins: number; clear: number; monitor: number; pending: number; danger: number; evaluatedToday: number; honeypotsRefused: number; dangerAllTime?: number } };
   let radarCache: { at: number; body: RadarBody } | null = null, radarJob: Promise<RadarBody> | null = null;
-  const allTimeRefused = () => opts.store ? Math.max(edge.today().honeypotsRefused, countLiveHoneypots(opts.store, edge)) : edge.today().honeypotsRefused;
+  let totalsCache: { at: number; refused: number; dangerAllTime?: number } | null = null;
+  const cachedTotals = () => {
+    const nowMs = Date.now();
+    if (!totalsCache || nowMs - totalsCache.at >= TOTALS_CACHE_MS) {
+      const refused = opts.store ? countLiveHoneypots(opts.store, edge) : 0;
+      const dangerAllTime = opts.store ? countLiveDanger(opts.store) : undefined;
+      totalsCache = { at: nowMs, refused, ...(dangerAllTime !== undefined ? { dangerAllTime } : {}) };
+    }
+    return {
+      refused: Math.max(edge.today().honeypotsRefused, totalsCache.refused),
+      ...(totalsCache.dangerAllTime !== undefined ? { dangerAllTime: totalsCache.dangerAllTime } : {}),
+    };
+  };
+  const allTimeRefused = () => cachedTotals().refused;
   const buildRadarAsync = async (): Promise<RadarBody> => {
     const ctx = edge.ctx();
     const top = ranked().slice(0, LIMIT);
@@ -152,8 +166,9 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
     // Counts use each coin's last verdict: recomputing every coin's verdict per request stalls the server.
     const levels = [...edge.tracker.coins.values()].map(c => edge.cachedLevel(c.token));
     const count = (l: string) => levels.filter(x => x === l).length;
+    const t = cachedTotals();
     return { rows, cursor: null, delayedSec: 0, totals: { coins: levels.length, clear: count('clear'), monitor: count('monitor'), pending: count('pending'),
-      danger: count('danger'), evaluatedToday: edge.today().assessed, honeypotsRefused: allTimeRefused(), ...(opts.store ? { dangerAllTime: countLiveDanger(opts.store) } : {}) } };
+      danger: count('danger'), evaluatedToday: edge.today().assessed, honeypotsRefused: t.refused, ...(t.dangerAllTime !== undefined ? { dangerAllTime: t.dangerAllTime } : {}) } };
   };
   const rebuildRadar = (defer: boolean) => radarJob ??= (async () => {
     if (defer) await yieldLoop();
@@ -225,7 +240,7 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
 
   // Shared stale-while-revalidate cache per New pairs column: /pairs fires all three stages at once, so caching and
   // yielding cooperatively keeps /v2/pairs fast without freezing the event loop behind 100 synchronous assessments.
-  const PAIRS_FRESH_MS = 3_000, PAIRS_STALE_MS = 60_000;
+  const PAIRS_FRESH_MS = 6_000, PAIRS_STALE_MS = 60_000;
   const VALID_STAGES = new Set<PairRow['column']>(['new', 'near_grad', 'migrated']);
   type PairsBody = { rows: PairRow[]; cursor: null; delayedSec: number; today: { launches: number; medianFirstScanSec: number | null; refused: number } };
   const pairsCache = new Map<PairRow['column'], { at: number; body: PairsBody }>();
@@ -685,10 +700,17 @@ export function buildServer(edge: Edge, opts: { webDist?: string; landingDist?: 
           return '';
         }
       };
-      // Warm radarCache once tracked coins are present so the first landing visitor gets inline data without waiting.
+      // Warm radarCache and pairsCache once tracked coins are present so the first Radar/Pairs/Landing visitors get instant responses.
       const warmTimer = setInterval(() => {
         if (radarCache) { clearInterval(warmTimer); return; }
-        if (edge.tracker.coins.size > 0) { clearInterval(warmTimer); void rebuildRadar(true).catch(() => undefined); }
+        if (edge.tracker.coins.size > 0) {
+          clearInterval(warmTimer);
+          void rebuildRadar(true)
+            .then(() => rebuildPairs('new', true))
+            .then(() => rebuildPairs('near_grad', true))
+            .then(() => rebuildPairs('migrated', true))
+            .catch(() => undefined);
+        }
       }, 1000);
       warmTimer.unref();
       app.addHook('onClose', async () => clearInterval(warmTimer));

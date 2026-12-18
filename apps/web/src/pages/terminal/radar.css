@@ -6,10 +6,10 @@
 .stats-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-size:13px;color:var(--muted)}
 .stats-inline span{display:inline-flex;align-items:center;gap:7px}
 .stats-inline b{color:var(--ink);font-weight:500}
-.head-stats{display:flex;gap:28px;margin:0}
-.head-stats div{display:flex;flex-direction:column-reverse;gap:2px}
+.head-stats{display:flex;align-items:flex-start;gap:28px;margin:0}
+.head-stats div{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:2px}
 .head-stats dt{font-size:12px;color:var(--muted);white-space:nowrap}
-.head-stats dd{margin:0;font:var(--type-stat);letter-spacing:var(--type-stat-ls);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:6px}
+.head-stats dd{margin:0;font:var(--type-stat);letter-spacing:var(--type-stat-ls);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:4px}
 .head-stats .minibars{width:92px}
 .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:14px}
 .toolbar-sort{display:flex;align-items:center;gap:8px;font-size:13px}
@@ -17,16 +17,16 @@
 .toolbar-live{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 .toolbar-end{margin-left:auto;display:flex;align-items:center;flex-wrap:wrap;gap:8px 22px}
 .toolbar-end .toolbar-live,.sec-head .toolbar-live{margin-left:0}
-.radar .toolbar{background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);padding:5px 8px;gap:6px 8px;margin:0 0 8px}
+.radar .toolbar{background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);padding:4px 8px;gap:4px 6px;margin:0 0 8px}
 .radar .toolbar>.seg{border:0;background:transparent;padding:0;flex:none}
-.radar .toolbar .seg button{height:30px;padding:5px 8px;font-size:12px;white-space:nowrap}
+.radar .toolbar .seg button{height:28px;padding:4px 7px;font-size:11.5px;white-space:nowrap}
 .radar .toolbar .seg-ind{top:0;bottom:0}
 .radar .toolbar-div{width:1px;height:16px;flex:none;background:var(--edge)}
 .radar .toolbar>label{display:flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap}
-.radar .toolbar-right{margin-left:auto;display:flex;align-items:center;gap:8px}
-.radar .toolbar-right .select{height:30px;font-size:12px}
-.radar .toolbar-sort{gap:6px;font-size:12px}
-.radar .toolbar-sort .select{width:8.75rem}
+.radar .toolbar-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.radar .toolbar-right .select{height:28px;font-size:11.5px}
+.radar .toolbar-sort{gap:5px;font-size:11.5px}
+.radar .toolbar-sort .select{width:7.2rem}
 .radar .toolbar .col-pick{margin-left:0}
 .radar .toolbar .col-pick-menu{left:auto;right:0}
 .radar .radar-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:var(--panel);border:1px solid var(--edge);border-radius:var(--r3);padding:4px 10px;margin:0 0 10px}
@@ -253,21 +253,23 @@
 .radar .rt th{white-space:nowrap}
 .radar .rt th.c-sig{text-align:center}
 .radar .rt-sort{max-width:100%;white-space:nowrap;text-align:inherit;line-height:1.2}
-.radar .rt .c-coin{width:190px}.radar .rt .c-guard{width:128px}.radar .rt .c-place{width:54px}.radar .rt .c-watch{width:122px}.radar .rt .c-sig{width:96px}.radar .rt .c-price{width:82px}.radar .rt .c-mcap{width:74px}.radar .rt .c-1h{width:62px}.radar .rt .c-spark{width:72px}.radar .rt .c-flow{width:102px}.radar .rt .c-exit{width:82px}.radar .rt .c-act{width:74px}
+.radar .rt .c-coin{width:244px}.radar .rt .c-guard{width:126px}.radar .rt .c-place{width:52px}.radar .rt .c-watch{width:120px}.radar .rt .c-sig{width:96px}.radar .rt .c-price{width:82px}.radar .rt .c-mcap{width:76px}.radar .rt .c-1h{width:64px}.radar .rt .c-spark{width:70px}.radar .rt .c-flow{width:94px}.radar .rt .c-exit{width:74px}.radar .rt .c-act{width:68px}
 .radar .rt-spark{width:64px}
 .radar .rt-flow{flex-direction:row;align-items:center;gap:6px}
 .radar .rt-flow>span{font-size:12px}
 .radar .rt-score{display:flex;min-width:0;width:100%}
 .radar .rt-score .score-px{min-width:0}
-.radar .rt-pick{width:100%;gap:8px}
-.radar .rt-top{flex-wrap:wrap;gap:2px 6px}
-.radar .rt-sym{min-width:0;max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
-.radar .rt-sym :is(.radar-decode,.untrusted,.untrusted-value){white-space:inherit;overflow-wrap:inherit}
-.radar .rt-name{max-width:100%}
+.radar .rt-pick{width:100%;gap:9px}
+.radar .rt-meta{flex:1 1 auto;min-width:0;max-width:100%}
+.radar .rt-top{flex-wrap:nowrap;gap:5px;width:100%}
+.radar .rt-sym{min-width:0;max-width:100%;flex:0 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.radar .rt-sym :is(.radar-decode,.untrusted,.untrusted-value){display:inline;white-space:nowrap;overflow-wrap:normal}
+.radar .rt-name{display:block;width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.radar .rt-name :is(.untrusted,.untrusted-value){display:inline;white-space:nowrap;overflow-wrap:normal}
 .radar .rt-activity{display:inline-block;width:5px;height:5px;margin-right:5px;vertical-align:2px;border-radius:50%;background:var(--muted)}
 .radar .rt-activity.hot{background:var(--accent)}
-.radar .rt td{height:62px;font-size:15px}.radar .rt.compact td{height:44px}
-.radar .rt-sym{font-size:19px}.radar .rt-name{font-size:13px;color:var(--muted)}.radar .rt-conf{color:var(--muted)}
+.radar .rt td{height:60px;font-size:14.5px}.radar .rt.compact td{height:44px}
+.radar .rt-sym{font-size:17px}.radar .rt-name{font-size:12px;color:var(--muted)}.radar .rt-conf{color:var(--muted)}
 .radar .rt tr.h-hot td{background:#8fcaf008}.radar .rt tr.h-avoid td{background:#f08c7e06}
 .radar-insp .insp-box,.radar-insp .insp-chart{border:1px solid var(--edge);box-shadow:none}
 .radar-insp .insp-guard.danger{background:#f08c7e0a;border-color:#f08c7e40}
@@ -310,14 +312,14 @@
 .radar .rt .rt-spacer td{padding:0;border:0;font-size:0;line-height:0}.radar .rt .rt-spacer{pointer-events:none}
 .rt.no-beta .c-beta{display:none}@container(max-width:470px){.rt .c-beta{display:none}}
 /* Lead review: one-line tile identity and rule through the section heading. */
-.radar .htile-sym{min-width:0;white-space:normal;overflow-wrap:anywhere;flex:1}
-.radar .htile-sym .radar-decode{display:inline;white-space:inherit;overflow-wrap:inherit}
-.radar .htile-sym .untrusted{display:inline;white-space:inherit;overflow-wrap:inherit}
+.radar .htile-sym{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.radar .htile-sym .radar-decode{display:inline;white-space:nowrap;overflow-wrap:normal}
+.radar .htile-sym .untrusted{display:inline;white-space:nowrap;overflow-wrap:normal}
 .radar .sec-head{padding-bottom:0;border-bottom:0}
 .radar .sec-head::after{content:'';order:5;flex:1 1 40px;height:1px;background:var(--rule2)}
 .radar .sec-head .end{order:9;margin-left:0}
 @media(max-width:899px){.radar{padding-bottom:var(--mobile-bottom-offset)}.radar .rt-pick{scroll-margin-bottom:8px}}
-.radar .htile-sym .untrusted-value{white-space:inherit;overflow-wrap:inherit}
+.radar .htile-sym .untrusted-value{white-space:nowrap;overflow-wrap:normal}
 
 /* As in the prototype, the tile's tags may run into its right padding so a six-letter symbol stays whole. */
 .radar .htile-top{margin-right:-8px;gap:6px}
@@ -336,7 +338,7 @@
 @container(max-width:740px){.rt .c-coin,.radar .rt .c-coin{width:100%}}
 @container(max-width:600px){.rt .c-1h,.rt .c-sig{display:none}.rt .c-guard,.radar .rt .c-guard{width:148px}.rt .c-exit,.radar .rt .c-exit{width:72px}}
 @container(max-width:380px){.rt .c-guard,.radar .rt .c-guard{width:134px}.rt .c-exit,.radar .rt .c-exit{width:60px}.rt .rt-sym{font-size:17px}.rt th,.rt td,.radar .rt th,.radar .rt td{padding:0 6px}.rt th:first-child,.rt td:first-child,.radar .rt th:first-child,.radar .rt td:first-child{padding-left:6px}.rt th:last-child,.rt td:last-child,.radar .rt th:last-child,.radar .rt td:last-child{padding-right:6px}.rt-top .heat-tag{display:none}}
-.radar .head-stats{display:flex;flex-wrap:wrap;gap:16px 24px}.radar .head-stats small{font:12px var(--sans);letter-spacing:0}
+.radar .head-stats{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px 24px}.radar .head-stats dd{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.radar .head-stats small{font:12px var(--sans);letter-spacing:0;white-space:nowrap}
 /* Price and market cap columns, and the Columns menu (radarModel COLUMNS). */
 .rt .c-price{width:104px}.rt .c-mcap{width:84px}
 .rt tr.h-avoid td:is(.c-price,.c-mcap){color:var(--muted)}.rt tr.h-fading td:is(.c-price,.c-mcap){color:var(--ink2)}
@@ -362,9 +364,9 @@
 .hot-strip .sec-head .hot-description{display:grid;grid-column:1/-1}
 .hot-description>span{grid-area:1/1}
 .hot-description>[aria-hidden=true]{visibility:hidden}
-/* Layout shift: the sort menu is as wide as its longest option ("Market cap", "Agent flow") from the first paint; its
-   options arrive with the coins, and the wider menu pushed the Columns button onto a second toolbar row. */
-.toolbar-sort .select{width:9.5rem}
+/* Layout shift: keep the sort menu compact enough to stay on the primary toolbar row at desktop widths. */
+.toolbar-sort .select{width:8.25rem}
+.radar .toolbar-sort .select{width:7.2rem}
 
 /* Coins with no name yet show a short address in the ticker's place. */
 .radar .noname{font-family:var(--mono);font-size:.62em;letter-spacing:0;color:var(--ink2)}
